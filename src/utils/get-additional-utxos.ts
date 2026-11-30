@@ -2,7 +2,6 @@ import { parseAssetUnit, UTxO } from "@meshsdk/common";
 import {
   deserializeTx,
   fromTxUnspentOutput,
-  toTxUnspentOutput,
   TransactionId,
   TransactionInput,
   TransactionUnspentOutput,
@@ -14,14 +13,12 @@ import {
   BlockfrostTxOutValue,
   KoiosAdditionalUtxo,
   KoiosAdditionalUtxos,
-  MaestroAdditionalUtxo,
-  MaestroAdditionalUtxos,
   OgmiosAdditionalUtxo,
   OgmiosAdditionalUtxos,
   OgmiosAdditionalUtxoValue,
 } from "../types";
 
-type OutputFormat = "koios" | "maestro" | "blockfrost" | "ogmios";
+type OutputFormat = "koios" | "blockfrost" | "ogmios";
 
 /**
  * Extract UTxOs from transaction CBOR hex string
@@ -52,11 +49,7 @@ export function getAdditionalUtxos(
   format: OutputFormat,
   additionalUtxos?: UTxO[],
   additionalTxs?: string[],
-):
-  | MaestroAdditionalUtxos
-  | KoiosAdditionalUtxos
-  | BlockfrostAdditionalUtxos
-  | OgmiosAdditionalUtxos {
+): KoiosAdditionalUtxos | BlockfrostAdditionalUtxos | OgmiosAdditionalUtxos {
   const foundUtxos = new Set<string>();
   const uniqueUtxos: UTxO[] = [];
 
@@ -93,16 +86,6 @@ export function getAdditionalUtxos(
       };
 
       return [txIn, txOut];
-    }),
-
-    maestro: uniqueUtxos.map<MaestroAdditionalUtxo>((utxo) => {
-      const txUnspentOutput = toTxUnspentOutput(utxo);
-      const cborHex = txUnspentOutput.output().toCbor();
-      return {
-        tx_hash: utxo.input.txHash,
-        index: utxo.input.outputIndex,
-        txout_cbor: cborHex,
-      };
     }),
 
     koios: uniqueUtxos.map<KoiosAdditionalUtxo>((utxo) => {
