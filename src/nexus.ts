@@ -38,7 +38,12 @@ import {
   NexusScript,
   NexusUTxO,
 } from "./types";
-import { getAdditionalUtxos, parseAssetUnit, parseHttpError } from "./utils";
+import {
+  getAdditionalUtxos,
+  parseAssetUnit,
+  parseHttpError,
+  throwIfNoHttpResponse,
+} from "./utils";
 import { readTransactionValidity } from "./utils/read-transaction-validity";
 
 /**
@@ -446,6 +451,7 @@ export class NexusProvider
       }
       return utxos;
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return [];
     }
   }
@@ -485,6 +491,7 @@ export class NexusProvider
     try {
       return await paginateAddresses();
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return [];
     }
   }
@@ -570,6 +577,7 @@ export class NexusProvider
 
       throw parseHttpError(data);
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return { assets: [], next: null };
     }
   }

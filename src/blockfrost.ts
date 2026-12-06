@@ -33,7 +33,12 @@ import {
 import { utxosToAssets } from "./common/utxos-to-assets";
 import { OfflineFetcher } from "./offline/offline-fetcher";
 import { BlockfrostAsset, BlockfrostUTxO } from "./types";
-import { getAdditionalUtxos, parseAssetUnit, parseHttpError } from "./utils";
+import {
+  getAdditionalUtxos,
+  parseAssetUnit,
+  parseHttpError,
+  throwIfNoHttpResponse,
+} from "./utils";
 
 export type BlockfrostCachingOptions = {
   enableCaching?: boolean;
@@ -261,7 +266,9 @@ export class BlockfrostProvider
   }
 
   /**
-   * UTXOs of the address.
+   * UTXOs of the address. An HTTP error such as 404 (address unused) is an
+   * empty set. A request that never received a response is a network failure
+   * and rejects with that failure.
    * @param address - The address to fetch UTXO
    * @param asset - UTXOs of a given asset​
    * @returns - Array of UTxOs
@@ -327,6 +334,7 @@ export class BlockfrostProvider
 
       return fetchedUtxos;
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return [];
     }
   }
@@ -358,6 +366,7 @@ export class BlockfrostProvider
     try {
       return await paginateAddresses<{ address: string; quantity: string }>();
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return [];
     }
   }
@@ -483,6 +492,7 @@ export class BlockfrostProvider
 
       throw parseHttpError(data);
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return { assets: [], next: null };
     }
   }

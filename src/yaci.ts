@@ -31,7 +31,7 @@ import {
 } from "@meshsdk/core-cst";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
-import { parseHttpError } from "./utils";
+import { parseHttpError, throwIfNoHttpResponse } from "./utils";
 import { parseAssetUnit } from "./utils/parse-asset-unit";
 
 /**
@@ -197,6 +197,7 @@ export class YaciProvider
     try {
       return await paginateUTxOs();
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return [];
     }
   }
@@ -224,7 +225,8 @@ export class YaciProvider
         if (status !== 200 || !Array.isArray(data)) break;
         hashes = data.map((entry: any) => entry.tx_hash as string);
         if (hashes.length === 0) break;
-      } catch {
+      } catch (error) {
+        throwIfNoHttpResponse(error);
         break;
       }
 
@@ -268,6 +270,7 @@ export class YaciProvider
     try {
       return await paginateAddresses<{ address: string; quantity: string }>();
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return [];
     }
   }
@@ -360,6 +363,7 @@ export class YaciProvider
 
       throw parseHttpError(data);
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return { assets: [], next: null };
     }
   }
