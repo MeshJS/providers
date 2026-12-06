@@ -34,7 +34,12 @@ import {
 
 import { utxosToAssets } from "./common/utxos-to-assets";
 import { KoiosAsset, KoiosReferenceScript, KoiosUTxO } from "./types";
-import { getAdditionalUtxos, parseAssetUnit, parseHttpError } from "./utils";
+import {
+  getAdditionalUtxos,
+  parseAssetUnit,
+  parseHttpError,
+  throwIfNoHttpResponse,
+} from "./utils";
 import { readTransactionValidity } from "./utils/read-transaction-validity";
 
 export type KoiosSupportedNetworks = "api" | "preview" | "preprod" | "guild";
@@ -138,14 +143,23 @@ export class KoiosProvider
         const { data, status } = await this._axiosInstance.post(
           `address_txs`,
           { _addresses: [address] },
-          { params: { offset: page * pageSize, limit: pageSize, order: option.order } },
+          {
+            params: {
+              offset: page * pageSize,
+              limit: pageSize,
+              order: option.order,
+            },
+          },
         );
         if (status !== 200 && status !== 202) break;
-        const hashes: string[] = (data ?? []).map((tx: any) => tx.tx_hash as string);
+        const hashes: string[] = (data ?? []).map(
+          (tx: any) => tx.tx_hash as string,
+        );
         allHashes.push(...hashes);
         if (hashes.length < pageSize) break;
         page++;
-      } catch {
+      } catch (error) {
+        throwIfNoHttpResponse(error);
         break;
       }
     }
@@ -166,20 +180,24 @@ export class KoiosProvider
         });
         if (status === 200 || status === 202) {
           results.push(
-            ...data.map((tx: any) => <TransactionInfo>{
-              block: tx.block_hash ?? "",
-              deposit: tx.deposit?.toString() ?? "0",
-              fees: tx.fee?.toString() ?? "0",
-              hash: tx.tx_hash,
-              index: tx.tx_block_index ?? 0,
-              invalidAfter: tx.invalid_hereafter?.toString() ?? "",
-              invalidBefore: tx.invalid_before?.toString() ?? "",
-              slot: tx.absolute_slot?.toString() ?? "",
-              size: tx.tx_size ?? 0,
-            }),
+            ...data.map(
+              (tx: any) =>
+                <TransactionInfo>{
+                  block: tx.block_hash ?? "",
+                  deposit: tx.deposit?.toString() ?? "0",
+                  fees: tx.fee?.toString() ?? "0",
+                  hash: tx.tx_hash,
+                  index: tx.tx_block_index ?? 0,
+                  invalidAfter: tx.invalid_hereafter?.toString() ?? "",
+                  invalidBefore: tx.invalid_before?.toString() ?? "",
+                  slot: tx.absolute_slot?.toString() ?? "",
+                  size: tx.tx_size ?? 0,
+                },
+            ),
           );
         }
-      } catch {
+      } catch (error) {
+        throwIfNoHttpResponse(error);
         // Skip failed batches rather than aborting entirely.
       }
     }
@@ -216,6 +234,7 @@ export class KoiosProvider
 
       throw parseHttpError(data);
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return [];
     }
   }

@@ -33,7 +33,12 @@ import {
 import { utxosToAssets } from "./common/utxos-to-assets";
 import { OfflineFetcher } from "./offline/offline-fetcher";
 import { BlockfrostAsset, BlockfrostUTxO } from "./types";
-import { getAdditionalUtxos, parseAssetUnit, parseHttpError } from "./utils";
+import {
+  getAdditionalUtxos,
+  parseAssetUnit,
+  parseHttpError,
+  throwIfNoHttpResponse,
+} from "./utils";
 
 export type BlockfrostCachingOptions = {
   enableCaching?: boolean;
@@ -329,9 +334,7 @@ export class BlockfrostProvider
 
       return fetchedUtxos;
     } catch (error) {
-      if (axios.isAxiosError(error) && error.response === undefined) {
-        throw parseHttpError(error);
-      }
+      throwIfNoHttpResponse(error);
       return [];
     }
   }
@@ -363,6 +366,7 @@ export class BlockfrostProvider
     try {
       return await paginateAddresses<{ address: string; quantity: string }>();
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return [];
     }
   }
@@ -488,6 +492,7 @@ export class BlockfrostProvider
 
       throw parseHttpError(data);
     } catch (error) {
+      throwIfNoHttpResponse(error);
       return { assets: [], next: null };
     }
   }

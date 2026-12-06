@@ -21,3 +21,14 @@ export const parseHttpError = (error: unknown): string => {
     return JSON.stringify(error);
   }
 };
+
+/**
+ * Re-throw a request that never received an HTTP response. Callers that map an
+ * HTTP error to an empty result still use this, so a refused connection, DNS
+ * failure, or timeout is not reported as "no data".
+ */
+export const throwIfNoHttpResponse = (error: unknown): void => {
+  if (axios.isAxiosError(error) && error.response === undefined) {
+    throw parseHttpError(error);
+  }
+};

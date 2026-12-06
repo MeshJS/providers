@@ -1,7 +1,12 @@
 import http from "node:http";
 import net from "node:net";
 
-import { BlockfrostProvider } from "@meshsdk/provider";
+import {
+  BlockfrostProvider,
+  KoiosProvider,
+  NexusProvider,
+  YaciProvider,
+} from "@meshsdk/provider";
 
 const listen = (server: net.Server | http.Server) =>
   new Promise<number>((resolve, reject) => {
@@ -58,6 +63,62 @@ describe("BlockfrostProvider network failures", () => {
       await expect(
         provider.fetchAddressUTxOs("addr_test1unused"),
       ).resolves.toEqual([]);
+    } finally {
+      await close(server);
+    }
+  });
+});
+
+describe("Koios, Nexus, and Yaci network failures", () => {
+  const asset = `${"ab".repeat(28)}cd`;
+
+  it("rejects address lookups when nothing accepts the connection", async () => {
+    const tmp = net.createServer();
+    const port = await listen(tmp);
+    await close(tmp);
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const providers = [
+      new KoiosProvider(baseUrl),
+      new NexusProvider(baseUrl),
+      new YaciProvider(baseUrl),
+    ];
+
+    for (const provider of providers) {
+      await expect(
+        provider.fetchAddressUTxOs("addr_test1unused"),
+      ).rejects.toMatch(/ECONNREFUSED/);
+      await expect(provider.fetchAssetAddresses(asset)).rejects.toMatch(
+        /ECONNREFUSED/,
+      );
+      await expect(
+        provider.fetchCollectionAssets("ab".repeat(28)),
+      ).rejects.toMatch(/ECONNREFUSED/);
+      await expect(
+        provider.fetchAddressTxs("addr_test1unused"),
+      ).rejects.toMatch(/ECONNREFUSED/);
+    }
+  });
+
+  it("still treats an HTTP 404 address lookup as an empty UTxO set", async () => {
+    const server = http.createServer((_req, res) => {
+      res.statusCode = 404;
+      res.end('{"error":"Not Found"}');
+    });
+    const port = await listen(server);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const providers = [
+      new KoiosProvider(baseUrl),
+      new NexusProvider(baseUrl),
+      new YaciProvider(baseUrl),
+    ];
+
+    try {
+      for (const provider of providers) {
+        await expect(
+          provider.fetchAddressUTxOs("addr_test1unused"),
+        ).resolves.toEqual([]);
+      }
     } finally {
       await close(server);
     }
