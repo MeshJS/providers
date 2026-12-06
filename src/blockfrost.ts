@@ -261,7 +261,9 @@ export class BlockfrostProvider
   }
 
   /**
-   * UTXOs of the address.
+   * UTXOs of the address. An HTTP error such as 404 (address unused) is an
+   * empty set. A request that never received a response is a network failure
+   * and rejects with that failure.
    * @param address - The address to fetch UTXO
    * @param asset - UTXOs of a given asset​
    * @returns - Array of UTxOs
@@ -327,6 +329,9 @@ export class BlockfrostProvider
 
       return fetchedUtxos;
     } catch (error) {
+      if (axios.isAxiosError(error) && error.response === undefined) {
+        throw parseHttpError(error);
+      }
       return [];
     }
   }
