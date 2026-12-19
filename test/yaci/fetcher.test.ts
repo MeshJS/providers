@@ -11,7 +11,7 @@ import {
 } from "@meshsdk/core";
 import { YaciProvider } from "@meshsdk/provider";
 
-describe("YaciProvider fetchCostModels", () => {
+describe("YaciProvider fetchers", () => {
   let server: Server;
   let provider: YaciProvider;
   let responseStatus: number;
@@ -55,6 +55,78 @@ describe("YaciProvider fetchCostModels", () => {
         server.close((error) => (error ? reject(error) : resolve()));
       });
     }
+  });
+
+  describe("fetchAccountInfo", () => {
+    const stakeAddress = "stake_test1example";
+
+    it.each([0, "0"])(
+      "uses the false fallback for a Yaci Store account with balance %p",
+      async (amount) => {
+        responseBody = {
+          stake_address: stakeAddress,
+          controlled_amount: amount,
+          withdrawable_amount: amount,
+          pool_id: null,
+        };
+
+        await expect(
+          provider.fetchAccountInfo(stakeAddress),
+        ).resolves.toStrictEqual({
+          poolId: null,
+          active: false,
+          balance: amount,
+          rewards: amount,
+          withdrawals: undefined,
+        });
+        expect(requests).toEqual([`GET /api/v1/accounts/${stakeAddress}`]);
+      },
+    );
+
+    it.each([
+      [
+        "explicit false with an epoch",
+        { active: false, active_epoch: 42 },
+        false,
+      ],
+      ["explicit false without an epoch", { active: false }, false],
+      ["explicit true", { active: true, active_epoch: null }, true],
+      ["epoch zero", { active_epoch: 0 }, true],
+      ["an epoch with a null flag", { active: null, active_epoch: 42 }, true],
+      ["no activity fields", {}, false],
+      ["a null epoch", { active_epoch: null }, false],
+      ["a string epoch", { active_epoch: "42" }, false],
+      ["a negative epoch", { active_epoch: -1 }, false],
+      ["a fractional epoch", { active_epoch: 1.5 }, false],
+      [
+        "an unsafe integer epoch",
+        { active_epoch: Number.MAX_SAFE_INTEGER + 1 },
+        false,
+      ],
+    ])(
+      "maps %s and preserves other fields",
+      async (_case, activity, active) => {
+        responseBody = {
+          stake_address: stakeAddress,
+          controlled_amount: "12",
+          withdrawable_amount: "3",
+          pool_id: "pool1example",
+          withdrawals_sum: null,
+          ...activity,
+        };
+
+        await expect(
+          provider.fetchAccountInfo(stakeAddress),
+        ).resolves.toStrictEqual({
+          poolId: "pool1example",
+          active,
+          balance: "12",
+          rewards: "3",
+          withdrawals: null,
+        });
+        expect(requests).toEqual([`GET /api/v1/accounts/${stakeAddress}`]);
+      },
+    );
   });
 
   it("fetches the latest raw arrays in V1, V2, V3 order without reordering parameters", async () => {

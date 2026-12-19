@@ -69,6 +69,8 @@ export class YaciProvider
 
   /**
    * Obtain information about a specific stake account.
+   * When the response lacks an activity flag and a valid activity epoch,
+   * `active` falls back to `false` and registration status remains unknown.
    * @param address - Wallet address to fetch account information
    */
   async fetchAccountInfo(address: string): Promise<AccountInfo> {
@@ -84,7 +86,11 @@ export class YaciProvider
       if (status === 200)
         return <AccountInfo>{
           poolId: data.pool_id,
-          active: data.active || data.active_epoch !== null,
+          active:
+            typeof data.active === "boolean"
+              ? data.active
+              : Number.isSafeInteger(data.active_epoch) &&
+                data.active_epoch >= 0,
           balance: data.controlled_amount,
           rewards: data.withdrawable_amount,
           withdrawals: data.withdrawals_sum,
