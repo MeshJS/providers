@@ -31,7 +31,11 @@ import {
 } from "@meshsdk/core-cst";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
-import { parseHttpError, throwIfNoHttpResponse } from "./utils";
+import {
+  parseHttpError,
+  parseListFetchError,
+  throwIfNoHttpResponse,
+} from "./utils";
 import { parseAssetUnit } from "./utils/parse-asset-unit";
 
 /**
@@ -177,28 +181,24 @@ export class YaciProvider
       page = 1,
       utxos: UTxO[] = [],
     ): Promise<UTxO[]> => {
-      const { data, status } = await this._axiosInstance.get(
-        `${url}?page=${page}`,
+      const { data } = await this._axiosInstance.get<
+        (YaciUTxO & { tx_hash: string })[]
+      >(`${url}?page=${page}`, {
+        validateStatus: (status) => status === 200,
+      });
+
+      if (data.length === 0) return utxos;
+
+      const pageUtxos = await Promise.all(
+        data.map((utxo) => this.toUTxO(utxo, utxo.tx_hash)),
       );
-
-      if (status === 200)
-        return data.length > 0
-          ? paginateUTxOs(page + 1, [
-              ...utxos,
-              ...(await Promise.all(
-                data.map((utxo: any) => this.toUTxO(utxo, utxo.tx_hash)),
-              )),
-            ])
-          : utxos;
-
-      throw parseHttpError(data);
+      return paginateUTxOs(page + 1, [...utxos, ...pageUtxos]);
     };
 
     try {
       return await paginateUTxOs();
     } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
+      throw parseListFetchError(error);
     }
   }
 
@@ -255,23 +255,21 @@ export class YaciProvider
       addresses: T[] = [],
     ): Promise<T[]> => {
       const { policyId, assetName } = parseAssetUnit(asset);
-      const { data, status } = await this._axiosInstance.get(
+      const { data } = await this._axiosInstance.get<T[]>(
         `assets/${policyId}${assetName}/addresses?page=${page}`,
+        {
+          validateStatus: (status) => status === 200,
+        },
       );
 
-      if (status === 200)
-        return data.length > 0
-          ? paginateAddresses(page + 1, [...addresses, ...data])
-          : addresses;
-
-      throw parseHttpError(data);
+      if (data.length === 0) return addresses;
+      return paginateAddresses(page + 1, [...addresses, ...data]);
     };
 
     try {
       return await paginateAddresses<{ address: string; quantity: string }>();
     } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
+      throw parseListFetchError(error);
     }
   }
 

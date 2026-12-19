@@ -46,8 +46,14 @@ describe("BlockfrostProvider network failures", () => {
   it("keeps an HTTP error body and treats 404 address UTxOs as empty", async () => {
     const server = http.createServer((req, res) => {
       if (req.url?.includes("/addresses/")) {
-        res.statusCode = 404;
-        res.end('{"status_code":404,"error":"Not Found"}');
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            status_code: 404,
+            error: "Not Found",
+            message: "The requested component has not been found.",
+          }),
+        );
         return;
       }
       res.statusCode = 500;
@@ -100,25 +106,19 @@ describe("Koios, Nexus, and Yaci network failures", () => {
     }
   });
 
-  it("still treats an HTTP 404 address lookup as an empty UTxO set", async () => {
+  it("preserves Nexus's empty result for an HTTP 404 address lookup", async () => {
     const server = http.createServer((_req, res) => {
       res.statusCode = 404;
       res.end('{"error":"Not Found"}');
     });
     const port = await listen(server);
     const baseUrl = `http://127.0.0.1:${port}`;
-    const providers = [
-      new KoiosProvider(baseUrl),
-      new NexusProvider(baseUrl),
-      new YaciProvider(baseUrl),
-    ];
+    const provider = new NexusProvider(baseUrl);
 
     try {
-      for (const provider of providers) {
-        await expect(
-          provider.fetchAddressUTxOs("addr_test1unused"),
-        ).resolves.toEqual([]);
-      }
+      await expect(
+        provider.fetchAddressUTxOs("addr_test1unused"),
+      ).resolves.toEqual([]);
     } finally {
       await close(server);
     }

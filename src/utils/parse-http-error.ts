@@ -23,6 +23,29 @@ export const parseHttpError = (error: unknown): string => {
 };
 
 /**
+ * Serialize list-fetch failures without including arbitrary HTTP response
+ * metadata. Transport failures retain their existing representation.
+ */
+export const parseListFetchError = (error: unknown): string => {
+  if (!axios.isAxiosError(error)) {
+    return JSON.stringify({ message: "Provider list request failed" });
+  }
+  if (!error.response) return parseHttpError(error);
+
+  const { status, headers } = error.response;
+  const retryAfter = headers["retry-after"];
+  const validRetryAfter =
+    typeof retryAfter === "string" &&
+    (/^[0-9]{1,10}$/.test(retryAfter) ||
+      (retryAfter.length === 29 &&
+        new Date(retryAfter).toUTCString() === retryAfter));
+  return JSON.stringify({
+    status,
+    retryAfter: validRetryAfter ? retryAfter : undefined,
+  });
+};
+
+/**
  * Re-throw a request that never received an HTTP response. Callers that map an
  * HTTP error to an empty result still use this, so a refused connection, DNS
  * failure, or timeout is not reported as "no data".

@@ -38,6 +38,7 @@ import {
   getAdditionalUtxos,
   parseAssetUnit,
   parseHttpError,
+  parseListFetchError,
   throwIfNoHttpResponse,
 } from "./utils";
 import { readTransactionValidity } from "./utils/read-transaction-validity";
@@ -213,29 +214,25 @@ export class KoiosProvider
    */
   async fetchAddressUTxOs(address: string, asset?: string): Promise<UTxO[]> {
     try {
-      const { data, status } = await this._axiosInstance.post("address_info", {
-        _addresses: [address],
-      });
+      const { data } = await this._axiosInstance.post(
+        "address_info",
+        { _addresses: [address] },
+        { validateStatus: (status) => status === 200 },
+      );
 
-      if (status === 200) {
-        const utxos = <UTxO[]>(
-          data
-            .flatMap((info: { utxo_set: [] }) => info.utxo_set)
-            .map((utxo: KoiosUTxO) => this.toUTxO(utxo, address))
-        );
-
-        return asset !== undefined
-          ? utxos.filter(
-              (utxo) =>
-                utxo.output.amount.find((a) => a.unit === asset) !== undefined,
-            )
-          : utxos;
-      }
-
-      throw parseHttpError(data);
+      const utxos = <UTxO[]>(
+        data
+          .flatMap((info: { utxo_set: [] }) => info.utxo_set)
+          .map((utxo: KoiosUTxO) => this.toUTxO(utxo, address))
+      );
+      return asset !== undefined
+        ? utxos.filter(
+            (utxo) =>
+              utxo.output.amount.find((a) => a.unit === asset) !== undefined,
+          )
+        : utxos;
     } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
+      throw parseListFetchError(error);
     }
   }
 

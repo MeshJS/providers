@@ -37,6 +37,7 @@ import {
   getAdditionalUtxos,
   parseAssetUnit,
   parseHttpError,
+  parseListFetchError,
   throwIfNoHttpResponse,
 } from "./utils";
 
@@ -46,6 +47,22 @@ export type BlockfrostCachingOptions = {
 };
 
 export type BlockfrostSupportedNetworks = "mainnet" | "preview" | "preprod";
+
+const isBlockfrostComponentNotFound = (error: unknown): boolean => {
+  if (!axios.isAxiosError(error) || error.response?.status !== 404) {
+    return false;
+  }
+
+  const { data, headers } = error.response;
+  const contentType = headers["content-type"];
+  return (
+    typeof contentType === "string" &&
+    contentType.split(";")[0]?.trim().toLowerCase() === "application/json" &&
+    data?.status_code === 404 &&
+    data.error === "Not Found" &&
+    data.message === "The requested component has not been found."
+  );
+};
 
 /**
  * Blockfrost provides restful APIs which allows your app to access information stored on the blockchain.
@@ -266,9 +283,8 @@ export class BlockfrostProvider
   }
 
   /**
-   * UTXOs of the address. An HTTP error such as 404 (address unused) is an
-   * empty set. A request that never received a response is a network failure
-   * and rejects with that failure.
+   * UTXOs of the address. Blockfrost's component-not-found response on
+   * the first page returns an empty set. Other request failures reject.
    * @param address - The address to fetch UTXO
    * @param asset - UTXOs of a given asset​
    * @returns - Array of UTxOs
@@ -296,23 +312,13 @@ export class BlockfrostProvider
       page = 1,
       utxos: UTxO[] = [],
     ): Promise<UTxO[]> => {
-      const { data, status } = await this._axiosInstance.get(
-        `${url}?page=${page}`,
+      const data = await this.fetchListPage<BlockfrostUTxO>(url, page);
+      if (data.length === 0) return utxos;
+
+      const pageUtxos = await Promise.all(
+        data.map((utxo: BlockfrostUTxO) => this.toUTxO(utxo, utxo.tx_hash)),
       );
-
-      if (status === 200 || status == 202)
-        return data.length > 0
-          ? paginateUTxOs(page + 1, [
-              ...utxos,
-              ...(await Promise.all(
-                data.map((utxo: BlockfrostUTxO) =>
-                  this.toUTxO(utxo, utxo.tx_hash),
-                ),
-              )),
-            ])
-          : utxos;
-
-      throw parseHttpError(data);
+      return paginateUTxOs(page + 1, [...utxos, ...pageUtxos]);
     };
 
     try {
@@ -334,8 +340,7 @@ export class BlockfrostProvider
 
       return fetchedUtxos;
     } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
+      throw parseListFetchError(error);
     }
   }
 
@@ -351,23 +356,31 @@ export class BlockfrostProvider
       addresses: T[] = [],
     ): Promise<T[]> => {
       const { policyId, assetName } = parseAssetUnit(asset);
-      const { data, status } = await this._axiosInstance.get(
-        `assets/${policyId}${assetName}/addresses?page=${page}`,
+      const data = await this.fetchListPage<T>(
+        `assets/${policyId}${assetName}/addresses`,
+        page,
       );
-
-      if (status === 200 || status == 202)
-        return data.length > 0
-          ? paginateAddresses(page + 1, [...addresses, ...data])
-          : addresses;
-
-      throw parseHttpError(data);
+      if (data.length === 0) return addresses;
+      return paginateAddresses(page + 1, [...addresses, ...data]);
     };
 
     try {
       return await paginateAddresses<{ address: string; quantity: string }>();
     } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
+      throw parseListFetchError(error);
+    }
+  }
+
+  private async fetchListPage<T>(path: string, page: number): Promise<T[]> {
+    try {
+      const { data } = await this._axiosInstance.get<T[]>(
+        `${path}?page=${page}`,
+        { validateStatus: (status) => status === 200 || status === 202 },
+      );
+      return data;
+    } catch (error) {
+      if (page === 1 && isBlockfrostComponentNotFound(error)) return [];
+      throw error;
     }
   }
 
