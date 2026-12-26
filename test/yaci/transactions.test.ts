@@ -129,7 +129,7 @@ describe("YaciProvider transaction responses", () => {
       async (method) => {
         responseBody = { error: { code: 3010, message: "Transaction failed" } };
 
-        await expect(provider[method]("00")).rejects.toContain(
+        await expect(provider[method]("00")).rejects.toThrow(
           "Transaction failed",
         );
       },
@@ -141,11 +141,11 @@ describe("YaciProvider transaction responses", () => {
       responseStatus = status;
       responseBody = { message: "Transaction failed", details: "Invalid CBOR" };
 
-      const result = provider[method]("00").catch((error) => {
-        throw JSON.parse(error);
+      await expect(provider[method]("00")).rejects.toMatchObject({
+        message: "Transaction failed",
+        status,
+        body: responseBody,
       });
-
-      await expect(result).rejects.toMatchObject({ status, data: responseBody });
     });
 
     it.each([201, 204])("rejects unexpected HTTP %i responses", async (status) => {

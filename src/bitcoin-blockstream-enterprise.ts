@@ -1,8 +1,11 @@
+import { ProviderError } from "@meshsdk/common";
+
 import {
   EsploraBitcoinClient,
   type BlockstreamNetwork,
 } from "./bitcoin-esplora";
 import { IBitcoinProvider } from "./types/bitcoin";
+import { statusKind } from "./utils";
 
 const TOKEN_URL =
   "https://login.blockstream.com/realms/blockstream-public/protocol/openid-connect/token";
@@ -110,16 +113,23 @@ export class BlockstreamEnterpriseBitcoinProvider
     });
 
     if (!res.ok) {
+      const { status, statusText } = res;
       const details = await res.text();
-      throw new Error(
-        `[BlockstreamEnterpriseBitcoinProvider] token request failed: ${res.status} ${res.statusText} ${details}`,
+      throw new ProviderError(
+        `[BlockstreamEnterpriseBitcoinProvider] token request failed: ${status} ${statusText} ${details}`,
+        // A 400 is about the credentials too: there is nothing else in this request
+        {
+          kind: statusKind(status, undefined, { 400: "unauthorized" }),
+          status,
+        },
       );
     }
 
     const data = (await res.json()) as TokenResponse;
     if (!data.access_token) {
-      throw new Error(
+      throw new ProviderError(
         "[BlockstreamEnterpriseBitcoinProvider] token response missing access_token",
+        { kind: "invalidRequest" },
       );
     }
 

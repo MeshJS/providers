@@ -40,9 +40,12 @@ import {
 } from "./types";
 import {
   getAdditionalUtxos,
+  notFound,
   parseAssetUnit,
   parseHttpError,
+  SUBMIT_KINDS,
   throwIfNoHttpResponse,
+  unsupported,
 } from "./utils";
 import { readTransactionValidity } from "./utils/read-transaction-validity";
 
@@ -319,9 +322,9 @@ export class NexusProvider
         return data.map((redeemer: NexusRedeemerEval) => {
           const tag = tagMap[redeemer.redeemerTag.toLowerCase()];
           if (!tag) {
-            // Throw a string, not an Error: the surrounding catch runs it through
-            // parseHttpError, which JSON.stringifies (an Error would become "{}").
-            throw `Unknown redeemer tag from Nexus: ${redeemer.redeemerTag}`;
+            throw new Error(
+              `Unknown redeemer tag from Nexus: ${redeemer.redeemerTag}`,
+            );
           }
           return <Omit<Action, "data">>{
             tag,
@@ -584,7 +587,7 @@ export class NexusProvider
 
   async fetchHandle(handle: string): Promise<AssetMetadata> {
     if (this._network !== "CARDANO_MAINNET") {
-      throw new Error(
+      throw unsupported(
         "Does not support fetching addresses by handle on non-mainnet networks.",
       );
     }
@@ -600,7 +603,7 @@ export class NexusProvider
 
   async fetchHandleAddress(handle: string): Promise<string> {
     if (this._network !== "CARDANO_MAINNET") {
-      throw new Error(
+      throw unsupported(
         "Does not support fetching addresses by handle on non-mainnet networks.",
       );
     }
@@ -609,29 +612,21 @@ export class NexusProvider
       const addresses = await this.fetchAssetAddresses(
         `${SUPPORTED_HANDLES[1]}${assetName}`,
       );
-      return addresses[0]!.address;
+      if (!addresses[0]) throw notFound(`Handle ${handle}`);
+      return addresses[0].address;
     } catch (error) {
       throw parseHttpError(error);
     }
   }
 
   async fetchCostModels(epoch?: number): Promise<number[][]> {
-    let params: any;
-    try {
-      const url =
+    return toCostModelLists(
+      await this.get(
         epoch !== undefined && !isNaN(epoch)
           ? `epoch/params?epoch_no=${epoch}`
-          : `epoch/latest/parameters`;
-      const { data, status } = await this._axiosInstance.get(url);
-
-      if (status !== 200 && status !== 202) throw parseHttpError(data);
-      params = data;
-    } catch (error) {
-      throw parseHttpError(error);
-    }
-    // Mapped outside the try: parseHttpError would reduce an ordering error
-    // to "{}".
-    return toCostModelLists(params);
+          : `epoch/latest/parameters`,
+      ),
+    );
   }
 
   async fetchProtocolParameters(epoch = Number.NaN): Promise<Protocol> {
@@ -921,7 +916,7 @@ export class NexusProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseHttpError(error, SUBMIT_KINDS);
     }
   }
 
