@@ -321,6 +321,19 @@ describe("a part of something that is there", () => {
     },
   );
 
+  it.each(withScripts)(
+    "%s does not give an empty address for a missing script",
+    async (name) => {
+      serve({ "/utxos": [output] });
+
+      const error = await failure(
+        overHttp[name](url).fetchAddressUTxOs("addr_test1unused"),
+      );
+
+      expect(error).toMatchObject({ kind: "unavailable", status: 404 });
+    },
+  );
+
   it.each(["Blockfrost", "Iagon"] as const)(
     "%s: missing UTxOs of a found transaction are unavailable",
     async (name) => {
@@ -525,6 +538,7 @@ describe("API keys", () => {
         () => provider.fetchTxInfo(hash),
         () => provider.submitTx("84a400"),
         () => provider.evaluateTx("84a400"),
+        () => provider.fetchAddressUTxOs("addr_test1unused"),
       ]) {
         sentHeaders = {};
         const error = await failure(call());

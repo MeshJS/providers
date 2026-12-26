@@ -32,11 +32,12 @@ import {
 
 import { utxosToAssets } from "./common/utxos-to-assets";
 import {
+  emptyIfUnseen,
+  fetchPage,
   fetchPart,
   notFound,
   parseHttpError,
   SUBMIT_KINDS,
-  throwIfNoHttpResponse,
   unsupported,
 } from "./utils";
 import { parseAssetUnit } from "./utils/parse-asset-unit";
@@ -167,7 +168,7 @@ export class YaciProvider
   }
 
   /**
-   * UTXOs of the address.
+   * UTXOs of the address. A failed request rejects.
    * @param address - The address to fetch UTXO
    * @param asset - UTXOs of a given asset​
    * @returns - Array of UTxOs
@@ -180,35 +181,26 @@ export class YaciProvider
       page = 1,
       utxos: UTxO[] = [],
     ): Promise<UTxO[]> => {
-      const { data, status } = await this._axiosInstance.get(
-        `${url}?page=${page}`,
-      );
+      const rows = await fetchPage(this._axiosInstance, `${url}?page=${page}`);
 
-      if (status === 200)
-        return data.length > 0
-          ? paginateUTxOs(page + 1, [
-              ...utxos,
-              ...(await Promise.all(
-                data.map((utxo: any) => this.toUTxO(utxo, utxo.tx_hash)),
-              )),
-            ])
-          : utxos;
-
-      throw parseHttpError(data);
+      return rows.length > 0
+        ? paginateUTxOs(page + 1, [
+            ...utxos,
+            ...(await Promise.all(
+              rows.map((utxo) => this.toUTxO(utxo, utxo.tx_hash)),
+            )),
+          ])
+        : utxos;
     };
 
-    try {
-      return await paginateUTxOs();
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
-    }
+    return paginateUTxOs();
   }
 
   /**
    * Fetches transactions for a given address using the Blockfrost-compatible
    * `/addresses/{address}/transactions` endpoint, then resolves full
-   * `TransactionInfo` via `/txs/{hash}` for each transaction.
+   * `TransactionInfo` via `/txs/{hash}` for each transaction. A failed request
+   * rejects; transactions that the store has pruned are left out.
    * @param address - The Cardano address to query
    * @param option - Pagination options (maxPage, order)
    */
@@ -220,34 +212,26 @@ export class YaciProvider
     const results: TransactionInfo[] = [];
 
     for (let page = 1; page <= (option.maxPage ?? 100); page++) {
-      let hashes: string[];
-      try {
-        const { data, status } = await this._axiosInstance.get(
-          `addresses/${address}/transactions?page=${page}&count=${pageSize}&order=${option.order}`,
-        );
-        if (status !== 200 || !Array.isArray(data)) break;
-        hashes = data.map((entry: any) => entry.tx_hash as string);
-        if (hashes.length === 0) break;
-      } catch (error) {
-        throwIfNoHttpResponse(error);
-        break;
-      }
-
-      const txInfos = await Promise.allSettled(
-        hashes.map((h) => this.fetchTxInfo(h)),
+      const rows = await fetchPage(
+        this._axiosInstance,
+        `addresses/${address}/transactions?page=${page}&count=${pageSize}&order=${option.order ?? "desc"}`,
       );
-      for (const result of txInfos) {
-        if (result.status === "fulfilled") results.push(result.value);
-      }
+      // The store goes on listing the transactions that it has pruned
+      const found = await Promise.all(
+        rows.map(({ tx_hash: hash }) =>
+          this.fetchTxInfo(hash).then((info) => [info], emptyIfUnseen),
+        ),
+      );
+      results.push(...found.flat());
 
-      if (hashes.length < pageSize) break;
+      if (rows.length < pageSize) break;
     }
 
     return results;
   }
 
   /**
-   * Fetches the asset addresses for a given asset.
+   * Fetches the asset addresses for a given asset. A failed request rejects.
    * @param asset - The asset to fetch addresses for
    */
   async fetchAssetAddresses(
@@ -258,24 +242,17 @@ export class YaciProvider
       addresses: T[] = [],
     ): Promise<T[]> => {
       const { policyId, assetName } = parseAssetUnit(asset);
-      const { data, status } = await this._axiosInstance.get(
+      const rows = await fetchPage(
+        this._axiosInstance,
         `assets/${policyId}${assetName}/addresses?page=${page}`,
       );
 
-      if (status === 200)
-        return data.length > 0
-          ? paginateAddresses(page + 1, [...addresses, ...data])
-          : addresses;
-
-      throw parseHttpError(data);
+      return rows.length > 0
+        ? paginateAddresses(page + 1, [...addresses, ...rows])
+        : addresses;
     };
 
-    try {
-      return await paginateAddresses<{ address: string; quantity: string }>();
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
-    }
+    return paginateAddresses<{ address: string; quantity: string }>();
   }
 
   /**
@@ -341,7 +318,7 @@ export class YaciProvider
   }
 
   /**
-   * Fetches the list of assets for a given policy ID.
+   * Fetches the list of assets for a given policy ID. A failed request rejects.
    * @param policyId The policy ID to fetch assets for
    * @param cursor The cursor for pagination
    * @returns The list of assets and the next cursor
@@ -350,25 +327,18 @@ export class YaciProvider
     policyId: string,
     cursor = 1,
   ): Promise<{ assets: Asset[]; next: string | number | null }> {
-    try {
-      const { data, status } = await this._axiosInstance.get(
-        `assets/policy/${policyId}?page=${cursor}`,
-      );
+    const rows = await fetchPage(
+      this._axiosInstance,
+      `assets/policy/${policyId}?page=${cursor}`,
+    );
 
-      if (status === 200)
-        return {
-          assets: data.map((asset: any) => ({
-            unit: asset.asset,
-            quantity: asset.quantity,
-          })),
-          next: data.length === 100 ? cursor + 1 : null,
-        };
-
-      throw parseHttpError(data);
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return { assets: [], next: null };
-    }
+    return {
+      assets: rows.map((asset) => ({
+        unit: asset.asset,
+        quantity: asset.quantity,
+      })),
+      next: rows.length === 100 ? Number(cursor) + 1 : null,
+    };
   }
 
   async fetchHandle(handle: string): Promise<object> {

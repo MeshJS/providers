@@ -117,11 +117,7 @@ describe("Koios, Nexus, and Yaci network failures", () => {
     });
     const port = await listen(server);
     const baseUrl = `http://127.0.0.1:${port}`;
-    const providers = [
-      new KoiosProvider(baseUrl),
-      new NexusProvider(baseUrl),
-      new YaciProvider(baseUrl),
-    ];
+    const providers = [new NexusProvider(baseUrl), new YaciProvider(baseUrl)];
 
     try {
       for (const provider of providers) {
@@ -129,6 +125,10 @@ describe("Koios, Nexus, and Yaci network failures", () => {
           provider.fetchAddressUTxOs("addr_test1unused"),
         ).resolves.toEqual([]);
       }
+      // Koios answers with an empty list for an address it has never seen
+      await expect(
+        new KoiosProvider(baseUrl).fetchAddressUTxOs("addr_test1unused"),
+      ).rejects.toMatchObject({ status: 404 });
     } finally {
       await close(server);
     }
