@@ -353,7 +353,8 @@ export class NexusProvider
       if (status === 200 || status === 202)
         return <AccountInfo>{
           poolId: data.poolId,
-          active: data.active ?? data.activeEpoch != null,
+          // `active` says whether the account is delegated
+          active: data.registered ?? data.active ?? data.activeEpoch != null,
           balance: data.controlledAmount,
           rewards: data.withdrawableAmount,
           withdrawals: data.withdrawalsSum,

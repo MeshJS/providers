@@ -18,6 +18,7 @@ import {
   NativeScript,
   PlutusScript,
   Protocol,
+  ProviderError,
   SUPPORTED_HANDLES,
   TransactionInfo,
   Unit,
@@ -30,7 +31,7 @@ import {
 } from "@meshsdk/core-cst";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
-import { ProviderOptions } from "./types";
+import { ProviderOptions, YaciStakeCertificate } from "./types";
 import {
   createClient,
   emptyIfUnseen,
@@ -79,6 +80,11 @@ export class YaciProvider
 
   /**
    * Obtain information about a specific stake account.
+   *
+   * Yaci Store does not tell whether an account is registered. `active` is true for an account
+   * with a pool or with rewards, else it is what the newest certificate of the account says. That
+   * is looked for among the last 1000 registrations and the last 1000 deregistrations: on a long
+   * chain, `active` can be false for an account that was registered before them.
    * @param address - Wallet address to fetch account information
    */
   async fetchAccountInfo(address: string): Promise<AccountInfo> {
@@ -94,9 +100,12 @@ export class YaciProvider
       if (status === 200)
         return <AccountInfo>{
           poolId: data.pool_id,
-          active: data.active || data.active_epoch !== null,
-          balance: data.controlled_amount,
-          rewards: data.withdrawable_amount,
+          active:
+            data.pool_id != null ||
+            data.withdrawable_amount > 0 ||
+            (await this.hasRegistration(rewardAddress)),
+          balance: data.controlled_amount?.toString(),
+          rewards: data.withdrawable_amount?.toString(),
           withdrawals: data.withdrawals_sum,
         };
 
@@ -156,6 +165,56 @@ export class YaciProvider
       scriptHash: bfUTxO.reference_script_hash,
     },
   });
+
+  /** Whether the newest certificate of a stake address is a registration */
+  private async hasRegistration(rewardAddress: string): Promise<boolean> {
+    try {
+      const [registrations, deregistrations] = await Promise.all([
+        this.fetchCertificates("registrations", rewardAddress),
+        this.fetchCertificates("deregistrations", rewardAddress),
+      ]);
+      const [newest] = [...registrations.found, ...deregistrations.found].sort(
+        (a, b) =>
+          b.slot - a.slot ||
+          b.tx_index - a.tx_index ||
+          b.cert_index - a.cert_index,
+      );
+      return (
+        newest?.type === "STAKE_REGISTRATION" &&
+        // Else a newer deregistration may be among those that were not read
+        newest.slot > deregistrations.readTo
+      );
+    } catch (error) {
+      // A store without these endpoints: nothing says that the account is registered
+      if (ProviderError.is(error) && error.status === 404) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * Certificates of a stake address, the newest one among them, and the slot down to which the
+   * list was read, 0 for all of it. Yaci Store lists the certificates of all addresses together,
+   * the newest slot first and in no order inside a slot.
+   */
+  private async fetchCertificates(
+    kind: "registrations" | "deregistrations",
+    rewardAddress: string,
+  ): Promise<{ found: YaciStakeCertificate[]; readTo: number }> {
+    const found: YaciStakeCertificate[] = [];
+    let readTo = 0;
+    for (let page = 1; page <= 10; page++) {
+      const rows: YaciStakeCertificate[] = await fetchPage(
+        this._axiosInstance,
+        `stake/${kind}?page=${page}&count=100`,
+      );
+      found.push(...rows.filter(({ address }) => address === rewardAddress));
+      // A page that is not full is the last one
+      readTo = rows[99]?.slot ?? 0;
+      // All that is left is older than what is found, or there is nothing left
+      if (!readTo || (found[0] && readTo < found[0].slot)) break;
+    }
+    return { found, readTo };
+  }
 
   /**
    * Fetches the assets for a given address.

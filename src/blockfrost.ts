@@ -218,7 +218,8 @@ export class BlockfrostProvider
       if (status === 200 || status == 202)
         return <AccountInfo>{
           poolId: data.pool_id,
-          active: data.active || data.active_epoch !== null,
+          // `active` says whether the account is delegated
+          active: data.registered ?? (data.active || data.active_epoch != null),
           balance: data.controlled_amount,
           rewards: data.withdrawable_amount,
           withdrawals: data.withdrawals_sum,
