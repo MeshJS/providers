@@ -123,7 +123,7 @@ export class KoiosProvider
 
       this._network = args[0] as KoiosSupportedNetworks;
 
-      if (typeof args[1] === "string") {
+      if (typeof args[1] === "string" && args[1].length > 0) {
         config.headers = {
           Authorization: `Bearer ${args[1]}`,
         };
@@ -249,7 +249,8 @@ export class KoiosProvider
   }
 
   /**
-   * Fetches the asset addresses for a given asset.
+   * Fetches the asset addresses for a given asset: 1000 of them at most, as
+   * Koios gives no more in one answer.
    * @param asset - The asset to fetch addresses for
    */
   async fetchAssetAddresses(
@@ -293,7 +294,9 @@ export class KoiosProvider
       assertFound(data, `Asset ${asset}`);
       if (status === 200)
         return <AssetMetadata>{
-          ...data[0].minting_tx_metadata[721][policyId][toUTF8(assetName)],
+          ...data[0].minting_tx_metadata?.[721]?.[policyId]?.[
+            toUTF8(assetName)
+          ],
           fingerprint: data[0].fingerprint,
           totalSupply: data[0].total_supply,
           mintingTxHash: data[0].minting_tx_hash,
@@ -388,24 +391,25 @@ export class KoiosProvider
    * @param cursor The cursor for pagination
    * @returns The list of assets and the next cursor
    */
-  async fetchCollectionAssets(policyId: string): Promise<{ assets: Asset[] }> {
-    try {
-      const { data, status } = await this._axiosInstance.get(
-        `policy_asset_info?_asset_policy=${policyId}`,
-      );
+  async fetchCollectionAssets(
+    policyId: string,
+    cursor: number | string = 1,
+  ): Promise<{ assets: Asset[]; next: number | null }> {
+    const offset = (Number(cursor) - 1) * PAGE;
+    const rows = await this.get(
+      `policy_asset_info?_asset_policy=${policyId}&offset=${offset}&limit=${PAGE}&order=asset_name`,
+    );
+    if (!Array.isArray(rows)) throw parseHttpError(rows);
 
-      if (status === 200)
-        return {
-          assets: data.map((asset: KoiosAsset) => ({
-            unit: `${asset.policy_id}${asset.asset_name}`,
-            quantity: asset.total_supply,
-          })),
-        };
-
-      throw parseHttpError(data);
-    } catch (error) {
-      throw parseHttpError(error);
-    }
+    return {
+      assets: rows.map(
+        (asset: { asset_name: string; total_supply: string }) => ({
+          unit: `${policyId}${asset.asset_name}`,
+          quantity: asset.total_supply,
+        }),
+      ),
+      next: rows.length === PAGE ? Number(cursor) + 1 : null,
+    };
   }
 
   async fetchHandle(handle: string): Promise<AssetMetadata> {
@@ -626,7 +630,7 @@ export class KoiosProvider
   ): Promise<GovernanceProposalInfo> {
     try {
       const { data, status } = await this._axiosInstance.get(
-        `proposal_list?_proposal_tx_hash=eq.${txHash}`,
+        `proposal_list?proposal_tx_hash=eq.${txHash}`,
       );
 
       if (status === 200 && Array.isArray(data)) {
