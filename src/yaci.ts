@@ -18,7 +18,6 @@ import {
   NativeScript,
   PlutusScript,
   Protocol,
-  RedeemerTagType,
   SUPPORTED_HANDLES,
   TransactionInfo,
   Unit,
@@ -31,7 +30,17 @@ import {
 } from "@meshsdk/core-cst";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
-import { parseHttpError, throwIfNoHttpResponse } from "./utils";
+import {
+  emptyIfUnseen,
+  fetchPage,
+  fetchPart,
+  notFound,
+  parseEvaluationError,
+  parseHttpError,
+  SUBMIT_KINDS,
+  toRedeemerTag,
+  unsupported,
+} from "./utils";
 import { parseAssetUnit } from "./utils/parse-asset-unit";
 
 /**
@@ -100,27 +109,23 @@ export class YaciProvider
     scriptHash: string,
   ): Promise<string | undefined> => {
     if (scriptHash) {
-      const { data, status } = await this._axiosInstance.get(
+      const { type } = await fetchPart(
+        this._axiosInstance,
         `scripts/${scriptHash}`,
       );
-
-      if (status === 200) {
-        let script;
-        if (data.type.startsWith("plutus")) {
-          const plutusScript = await this.fetchPlutusScriptCBOR(scriptHash);
-          const normalized = normalizePlutusScript(plutusScript, "DoubleCBOR");
-          script = <PlutusScript>{
-            version: data.type.replace("plutus", ""),
-            code: normalized,
-          };
-        } else {
-          script = await this.fetchNativeScriptJSON(scriptHash);
-        }
-
-        return toScriptRef(script).toCbor();
+      let script;
+      if (type.startsWith("plutus")) {
+        const plutusScript = await this.fetchPlutusScriptCBOR(scriptHash);
+        const normalized = normalizePlutusScript(plutusScript, "DoubleCBOR");
+        script = <PlutusScript>{
+          version: type.replace("plutus", ""),
+          code: normalized,
+        };
+      } else {
+        script = await this.fetchNativeScriptJSON(scriptHash);
       }
 
-      throw parseHttpError(data);
+      return toScriptRef(script).toCbor();
     }
 
     return undefined;
@@ -164,7 +169,7 @@ export class YaciProvider
   }
 
   /**
-   * UTXOs of the address.
+   * UTXOs of the address. A failed request rejects.
    * @param address - The address to fetch UTXO
    * @param asset - UTXOs of a given asset​
    * @returns - Array of UTxOs
@@ -177,35 +182,26 @@ export class YaciProvider
       page = 1,
       utxos: UTxO[] = [],
     ): Promise<UTxO[]> => {
-      const { data, status } = await this._axiosInstance.get(
-        `${url}?page=${page}`,
-      );
+      const rows = await fetchPage(this._axiosInstance, `${url}?page=${page}`);
 
-      if (status === 200)
-        return data.length > 0
-          ? paginateUTxOs(page + 1, [
-              ...utxos,
-              ...(await Promise.all(
-                data.map((utxo: any) => this.toUTxO(utxo, utxo.tx_hash)),
-              )),
-            ])
-          : utxos;
-
-      throw parseHttpError(data);
+      return rows.length > 0
+        ? paginateUTxOs(page + 1, [
+            ...utxos,
+            ...(await Promise.all(
+              rows.map((utxo) => this.toUTxO(utxo, utxo.tx_hash)),
+            )),
+          ])
+        : utxos;
     };
 
-    try {
-      return await paginateUTxOs();
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
-    }
+    return paginateUTxOs();
   }
 
   /**
    * Fetches transactions for a given address using the Blockfrost-compatible
    * `/addresses/{address}/transactions` endpoint, then resolves full
-   * `TransactionInfo` via `/txs/{hash}` for each transaction.
+   * `TransactionInfo` via `/txs/{hash}` for each transaction. A failed request
+   * rejects; transactions that the store has pruned are left out.
    * @param address - The Cardano address to query
    * @param option - Pagination options (maxPage, order)
    */
@@ -217,34 +213,26 @@ export class YaciProvider
     const results: TransactionInfo[] = [];
 
     for (let page = 1; page <= (option.maxPage ?? 100); page++) {
-      let hashes: string[];
-      try {
-        const { data, status } = await this._axiosInstance.get(
-          `addresses/${address}/transactions?page=${page}&count=${pageSize}&order=${option.order}`,
-        );
-        if (status !== 200 || !Array.isArray(data)) break;
-        hashes = data.map((entry: any) => entry.tx_hash as string);
-        if (hashes.length === 0) break;
-      } catch (error) {
-        throwIfNoHttpResponse(error);
-        break;
-      }
-
-      const txInfos = await Promise.allSettled(
-        hashes.map((h) => this.fetchTxInfo(h)),
+      const rows = await fetchPage(
+        this._axiosInstance,
+        `addresses/${address}/transactions?page=${page}&count=${pageSize}&order=${option.order ?? "desc"}`,
       );
-      for (const result of txInfos) {
-        if (result.status === "fulfilled") results.push(result.value);
-      }
+      // The store goes on listing the transactions that it has pruned
+      const found = await Promise.all(
+        rows.map(({ tx_hash: hash }) =>
+          this.fetchTxInfo(hash).then((info) => [info], emptyIfUnseen),
+        ),
+      );
+      results.push(...found.flat());
 
-      if (hashes.length < pageSize) break;
+      if (rows.length < pageSize) break;
     }
 
     return results;
   }
 
   /**
-   * Fetches the asset addresses for a given asset.
+   * Fetches the asset addresses for a given asset. A failed request rejects.
    * @param asset - The asset to fetch addresses for
    */
   async fetchAssetAddresses(
@@ -255,24 +243,17 @@ export class YaciProvider
       addresses: T[] = [],
     ): Promise<T[]> => {
       const { policyId, assetName } = parseAssetUnit(asset);
-      const { data, status } = await this._axiosInstance.get(
+      const rows = await fetchPage(
+        this._axiosInstance,
         `assets/${policyId}${assetName}/addresses?page=${page}`,
       );
 
-      if (status === 200)
-        return data.length > 0
-          ? paginateAddresses(page + 1, [...addresses, ...data])
-          : addresses;
-
-      throw parseHttpError(data);
+      return rows.length > 0
+        ? paginateAddresses(page + 1, [...addresses, ...rows])
+        : addresses;
     };
 
-    try {
-      return await paginateAddresses<{ address: string; quantity: string }>();
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
-    }
+    return paginateAddresses<{ address: string; quantity: string }>();
   }
 
   /**
@@ -338,7 +319,7 @@ export class YaciProvider
   }
 
   /**
-   * Fetches the list of assets for a given policy ID.
+   * Fetches the list of assets for a given policy ID. A failed request rejects.
    * @param policyId The policy ID to fetch assets for
    * @param cursor The cursor for pagination
    * @returns The list of assets and the next cursor
@@ -347,31 +328,24 @@ export class YaciProvider
     policyId: string,
     cursor = 1,
   ): Promise<{ assets: Asset[]; next: string | number | null }> {
-    try {
-      const { data, status } = await this._axiosInstance.get(
-        `assets/policy/${policyId}?page=${cursor}`,
-      );
+    const rows = await fetchPage(
+      this._axiosInstance,
+      `assets/policy/${policyId}?page=${cursor}`,
+    );
 
-      if (status === 200)
-        return {
-          assets: data.map((asset: any) => ({
-            unit: asset.asset,
-            quantity: asset.quantity,
-          })),
-          next: data.length === 100 ? cursor + 1 : null,
-        };
-
-      throw parseHttpError(data);
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return { assets: [], next: null };
-    }
+    return {
+      assets: rows.map((asset) => ({
+        unit: asset.asset,
+        quantity: asset.quantity,
+      })),
+      next: rows.length === 100 ? Number(cursor) + 1 : null,
+    };
   }
 
   async fetchHandle(handle: string): Promise<object> {
     // ADA Handles are mainnet-only NFTs. Yaci DevKit is a local devnet tool
     // and has no handle registry — this method cannot be implemented here.
-    throw new Error(
+    throw unsupported(
       "fetchHandle is not supported by YaciProvider (Yaci DevKit is a local devnet with no ADA Handle registry).",
     );
   }
@@ -383,7 +357,10 @@ export class YaciProvider
         `assets/${SUPPORTED_HANDLES[1]}${assetName}/addresses`,
       );
 
-      if (status === 200) return data[0].address;
+      if (status === 200) {
+        if (data.length === 0) throw notFound(`Handle ${handle}`);
+        return data[0].address;
+      }
 
       throw parseHttpError(data);
     } catch (error) {
@@ -629,7 +606,7 @@ export class YaciProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseHttpError(error, SUBMIT_KINDS);
     }
   }
 
@@ -661,14 +638,6 @@ export class YaciProvider
         typeof evaluation === "object" &&
         !Array.isArray(evaluation)
       ) {
-        const tagMap: { [key: string]: RedeemerTagType } = {
-          spend: "SPEND",
-          mint: "MINT",
-          certificate: "CERT",
-          publish: "CERT",
-          reward: "REWARD",
-          vote: "VOTE",
-        };
         const result: Omit<Action, "data">[] = [];
 
         Object.keys(evaluation).forEach((key) => {
@@ -676,7 +645,6 @@ export class YaciProvider
           const { memory, steps } = evaluation[key] ?? {};
           if (
             !/^[a-z]+:\d+$/.test(key) ||
-            !Object.prototype.hasOwnProperty.call(tagMap, tagKey!) ||
             !Number.isSafeInteger(Number(index)) ||
             !Number.isSafeInteger(memory) ||
             memory < 0 ||
@@ -687,7 +655,7 @@ export class YaciProvider
           }
 
           result.push({
-            tag: tagMap[tagKey!]!,
+            tag: toRedeemerTag(tagKey!),
             index: Number(index),
             budget: { mem: memory, steps },
           });
@@ -698,14 +666,14 @@ export class YaciProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseEvaluationError(error, txHex);
     }
   }
 
   async getDevnetInfo(): Promise<void> {
     try {
       if (this._adminAxiosInstance === undefined)
-        throw parseHttpError("Admin URL not provided");
+        throw new Error("Admin URL not provided");
       const { status, data } = await this._adminAxiosInstance.get(
         `local-cluster/api/admin/devnet`,
       );
@@ -722,7 +690,7 @@ export class YaciProvider
   async getGenesisByEra(era: string): Promise<void> {
     try {
       if (this._adminAxiosInstance === undefined)
-        throw parseHttpError("Admin URL not provided");
+        throw new Error("Admin URL not provided");
       const { status, data } = await this._adminAxiosInstance.get(
         `local-cluster/api/admin/devnet/genesis/${era}`,
       );
@@ -744,7 +712,7 @@ export class YaciProvider
   async addressTopup(address: string, amount: string): Promise<void> {
     try {
       if (this._adminAxiosInstance === undefined)
-        throw parseHttpError("Admin URL not provided");
+        throw new Error("Admin URL not provided");
       const headers = { "Content-Type": "application/json", accept: "*/*" };
       const { status, data } = await this._adminAxiosInstance.post(
         "local-cluster/api/addresses/topup",
@@ -764,25 +732,15 @@ export class YaciProvider
   }
 
   private async fetchPlutusScriptCBOR(scriptHash: string): Promise<string> {
-    const { data, status } = await this._axiosInstance.get(
-      `scripts/${scriptHash}/cbor`,
-    );
-
-    if (status === 200) return data.cbor;
-
-    throw parseHttpError(data);
+    const url = `scripts/${scriptHash}/cbor`;
+    return (await fetchPart(this._axiosInstance, url)).cbor;
   }
 
   private async fetchNativeScriptJSON(
     scriptHash: string,
   ): Promise<NativeScript> {
-    const { data, status } = await this._axiosInstance.get(
-      `scripts/${scriptHash}/json`,
-    );
-
-    if (status === 200) return data.json;
-
-    throw parseHttpError(data);
+    const url = `scripts/${scriptHash}/json`;
+    return (await fetchPart(this._axiosInstance, url)).json;
   }
 }
 

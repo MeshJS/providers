@@ -397,4 +397,20 @@ describe("MeshDevnetProvider – awaitTransactionConfirmation", () => {
     jest.useRealTimers();
     await expect(promise).resolves.toBe(true);
   });
+
+  it("only stops asking when the time is over", async () => {
+    mockFetch({ hash: "tx1", block: null });
+    jest.useFakeTimers();
+    const p = new MeshDevnetProvider();
+    const rejection = expect(
+      p.awaitTransactionConfirmation("tx1", 3_000),
+    ).rejects.toThrow("not confirmed within 3000 ms");
+
+    // An error in a timer would fail the test, as it would end the process
+    await jest.advanceTimersByTimeAsync(10_000);
+
+    jest.useRealTimers();
+    await rejection;
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
 });

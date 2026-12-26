@@ -1,3 +1,5 @@
+import { ProviderError } from "@meshsdk/common";
+
 import {
   BitcoinAddressInfo,
   BitcoinScriptInfo,
@@ -5,6 +7,7 @@ import {
   BitcoinTxStatus,
   BitcoinUTxO,
 } from "./types/bitcoin";
+import { parseFetchError, statusKind, SUBMIT_KINDS, textOf } from "./utils";
 
 export type BlockstreamNetwork = "mainnet" | "testnet";
 
@@ -56,14 +59,36 @@ export class EsploraBitcoinClient {
     return res;
   }
 
-  protected async get<T>(path: string): Promise<T> {
-    const res = await this.request(path);
-    if (!res.ok) {
-      throw new Error(
-        `[${this.name}] GET ${path} failed: ${res.status} ${res.statusText}`,
-      );
+  /** Sends a request and reads its answer, as `read` does when it is a success */
+  private async send<T>(
+    what: string,
+    path: string,
+    read: (res: Response) => Promise<T>,
+    init?: RequestInit,
+    kinds?: Parameters<typeof statusKind>[2],
+  ): Promise<T> {
+    const failed = `[${this.name}] ${what} failed`;
+    let res: Response;
+    try {
+      res = await this.request(path, init);
+      if (res.ok) return await read(res);
+    } catch (error) {
+      // The request for a token has failed
+      if (ProviderError.is(error)) throw error;
+      throw parseFetchError(failed, error);
     }
-    return res.json() as Promise<T>;
+
+    const { status, statusText } = res;
+    const body = await res.text().catch(() => undefined);
+    throw new ProviderError(
+      `${failed}: ${textOf(body) ?? `${status} ${statusText}`}`,
+      // Esplora explains itself in plain text
+      { kind: statusKind(status, undefined, kinds), status, body },
+    );
+  }
+
+  protected async get<T>(path: string): Promise<T> {
+    return this.send(`GET ${path}`, path, (res) => res.json());
   }
 
   async fetchAddressInfo(address: string): Promise<BitcoinAddressInfo> {
@@ -139,15 +164,16 @@ export class EsploraBitcoinClient {
   }
 
   async submitTx(txHex: string): Promise<string> {
-    const res = await this.request("/tx", {
-      method: "POST",
-      headers: { "Content-Type": "text/plain" },
-      body: txHex,
-    });
-    if (!res.ok) {
-      const body = await res.text();
-      throw new Error(`[${this.name}] submitTx failed: ${body}`);
-    }
-    return res.text();
+    return this.send(
+      "submitTx",
+      "/tx",
+      (res) => res.text(),
+      {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: txHex,
+      },
+      SUBMIT_KINDS,
+    );
   }
 }
