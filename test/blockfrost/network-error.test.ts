@@ -27,20 +27,25 @@ const close = (server: net.Server | http.Server) =>
   });
 
 describe("BlockfrostProvider network failures", () => {
-  it("rejects with the axios error when nothing accepts the connection", async () => {
+  it("rejects as unavailable when nothing accepts the connection", async () => {
     const tmp = net.createServer();
     const port = await listen(tmp);
     await close(tmp);
 
     const provider = new BlockfrostProvider(`http://127.0.0.1:${port}/api/v0`);
 
-    await expect(provider.fetchUTxOs("00".repeat(32), 0)).rejects.toMatch(
-      /ECONNREFUSED/,
+    const refused = {
+      name: "ProviderError",
+      kind: "unavailable",
+      message: expect.stringMatching(/ECONNREFUSED/),
+    };
+    await expect(provider.fetchUTxOs("00".repeat(32), 0)).rejects.toMatchObject(
+      refused,
     );
-    await expect(provider.submitTx("84a400")).rejects.toMatch(/ECONNREFUSED/);
+    await expect(provider.submitTx("84a400")).rejects.toMatchObject(refused);
     await expect(
       provider.fetchAddressUTxOs("addr_test1unused"),
-    ).rejects.toMatch(/ECONNREFUSED/);
+    ).rejects.toMatchObject(refused);
   });
 
   it("keeps an HTTP error body and treats 404 address UTxOs as empty", async () => {
@@ -57,9 +62,14 @@ describe("BlockfrostProvider network failures", () => {
     const provider = new BlockfrostProvider(`http://127.0.0.1:${port}/api/v0`);
 
     try {
-      await expect(provider.fetchUTxOs("00".repeat(32), 0)).rejects.toMatch(
-        /"status":500/,
-      );
+      await expect(
+        provider.fetchUTxOs("00".repeat(32), 0),
+      ).rejects.toMatchObject({
+        kind: "unavailable",
+        status: 500,
+        message: "boom",
+        body: { error: "boom" },
+      });
       await expect(
         provider.fetchAddressUTxOs("addr_test1unused"),
       ).resolves.toEqual([]);
@@ -87,16 +97,16 @@ describe("Koios, Nexus, and Yaci network failures", () => {
     for (const provider of providers) {
       await expect(
         provider.fetchAddressUTxOs("addr_test1unused"),
-      ).rejects.toMatch(/ECONNREFUSED/);
-      await expect(provider.fetchAssetAddresses(asset)).rejects.toMatch(
+      ).rejects.toThrow(/ECONNREFUSED/);
+      await expect(provider.fetchAssetAddresses(asset)).rejects.toThrow(
         /ECONNREFUSED/,
       );
       await expect(
         provider.fetchCollectionAssets("ab".repeat(28)),
-      ).rejects.toMatch(/ECONNREFUSED/);
+      ).rejects.toThrow(/ECONNREFUSED/);
       await expect(
         provider.fetchAddressTxs("addr_test1unused"),
-      ).rejects.toMatch(/ECONNREFUSED/);
+      ).rejects.toThrow(/ECONNREFUSED/);
     }
   });
 
@@ -107,11 +117,7 @@ describe("Koios, Nexus, and Yaci network failures", () => {
     });
     const port = await listen(server);
     const baseUrl = `http://127.0.0.1:${port}`;
-    const providers = [
-      new KoiosProvider(baseUrl),
-      new NexusProvider(baseUrl),
-      new YaciProvider(baseUrl),
-    ];
+    const providers = [new NexusProvider(baseUrl), new YaciProvider(baseUrl)];
 
     try {
       for (const provider of providers) {
@@ -119,6 +125,10 @@ describe("Koios, Nexus, and Yaci network failures", () => {
           provider.fetchAddressUTxOs("addr_test1unused"),
         ).resolves.toEqual([]);
       }
+      // Koios answers with an empty list for an address it has never seen
+      await expect(
+        new KoiosProvider(baseUrl).fetchAddressUTxOs("addr_test1unused"),
+      ).rejects.toMatchObject({ status: 404 });
     } finally {
       await close(server);
     }

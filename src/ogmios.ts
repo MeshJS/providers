@@ -8,7 +8,7 @@ import {
   UTxO,
 } from "@meshsdk/common";
 
-import { getAdditionalUtxos } from "./utils";
+import { getAdditionalUtxos, parseHttpError, parseOgmiosError } from "./utils";
 
 export class OgmiosProvider implements IEvaluator, ISubmitter {
   private readonly _baseUrl: string;
@@ -39,48 +39,25 @@ export class OgmiosProvider implements IEvaluator, ISubmitter {
       additionalTxs,
     );
 
-    const client = await this.open();
-
-    this.send(client, "evaluateTransaction", {
+    const result = await this.request("evaluateTransaction", {
       transaction: {
         cbor,
       },
       additionalUtxo,
     });
 
-    return new Promise((resolve, reject) => {
-      client.addEventListener(
-        "message",
-        (response: MessageEvent<string>) => {
-          try {
-            const { result } = JSON.parse(response.data);
-            if (result) {
-              resolve(
-                Object.values(result).map((val: any) => {
-                  return <Omit<Action, "data">>{
-                    index: val.validator.index,
-                    tag:
-                      val.validator.purpose.toUpperCase() === "PUBLISH"
-                        ? "CERT"
-                        : val.validator.purpose.toUpperCase(),
-                    budget: {
-                      mem: val.budget.memory,
-                      steps: val.budget.cpu,
-                    },
-                  };
-                }),
-              );
-            } else {
-              reject(result);
-            }
-
-            client.close();
-          } catch (error) {
-            reject(error);
-          }
+    return Object.values(result).map((val: any) => {
+      return <Omit<Action, "data">>{
+        index: val.validator.index,
+        tag:
+          val.validator.purpose.toUpperCase() === "PUBLISH"
+            ? "CERT"
+            : val.validator.purpose.toUpperCase(),
+        budget: {
+          mem: val.budget.memory,
+          steps: val.budget.cpu,
         },
-        { once: true },
-      );
+      };
     });
   }
 
@@ -115,69 +92,40 @@ export class OgmiosProvider implements IEvaluator, ISubmitter {
    * @returns The transaction hash of the submitted transaction
    */
   async submitTx(tx: string): Promise<string> {
-    const client = await this.open();
-
-    this.send(client, "submitTransaction", {
+    const result = await this.request("submitTransaction", {
       transaction: {
         cbor: tx,
       },
     });
-
-    return new Promise((resolve, reject) => {
-      client.addEventListener(
-        "message",
-        (response: MessageEvent<string>) => {
-          try {
-            const { result } = JSON.parse(response.data);
-
-            if (!result) {
-              reject(JSON.parse(response.data).error);
-            }
-
-            if (
-              result.transaction !== null &&
-              result.transaction !== undefined
-            ) {
-              resolve(result.transaction.id);
-            } else {
-              reject(result);
-            }
-
-            client.close();
-          } catch (error) {
-            reject(error);
-          }
-        },
-        { once: true },
-      );
-    });
+    if (!result.transaction) throw parseHttpError(result);
+    return result.transaction.id;
   }
 
   async fetchProtocolParameters(): Promise<any> {
+    return this.request("queryLedgerState/protocolParameters", {});
+  }
+
+  /** Sends a request on a connection of its own, and gives the `result` of its answer */
+  private async request(method: string, params: unknown): Promise<any> {
     const client = await this.open();
-
-    this.send(client, "queryLedgerState/protocolParameters", {});
-    return new Promise((resolve, reject) => {
-      client.addEventListener(
-        "message",
-        (response: MessageEvent<string>) => {
-          try {
-            const { result } = JSON.parse(response.data);
-
-            if (!result) {
-              reject(JSON.parse(response.data).error);
-            }
-
-            resolve(result);
-
-            client.close();
-          } catch (error) {
-            reject(error);
-          }
-        },
-        { once: true },
-      );
-    });
+    try {
+      const text = await new Promise<string>((resolve) => {
+        client.addEventListener(
+          "message",
+          ({ data }: MessageEvent<string>) => resolve(data),
+          { once: true },
+        );
+        this.send(client, method, params);
+      });
+      const answer = JSON.parse(text);
+      if (answer.error) {
+        throw parseOgmiosError(answer, method === "submitTransaction");
+      }
+      if (!answer.result) throw parseHttpError(answer);
+      return answer.result;
+    } finally {
+      client.close();
+    }
   }
 
   private async open(): Promise<WebSocket> {

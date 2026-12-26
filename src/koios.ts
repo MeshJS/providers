@@ -36,13 +36,41 @@ import { utxosToAssets } from "./common/utxos-to-assets";
 import { KoiosAsset, KoiosReferenceScript, KoiosUTxO } from "./types";
 import {
   getAdditionalUtxos,
+  notFound,
   parseAssetUnit,
   parseHttpError,
-  throwIfNoHttpResponse,
+  SUBMIT_KINDS,
+  unsupported,
 } from "./utils";
 import { readTransactionValidity } from "./utils/read-transaction-validity";
 
 export type KoiosSupportedNetworks = "api" | "preview" | "preprod" | "guild";
+
+/** The most rows in one answer of Koios */
+const PAGE = 1000;
+
+/** How many hashes fit into one request: the public tier takes a body of up to 5 KB */
+const TX_BATCH = 70;
+
+/** Koios has no 404 of its own: it answers with an empty list for what it does not know */
+const assertFound = (rows: unknown, what: string): void => {
+  if (Array.isArray(rows) && rows.length === 0) throw notFound(what);
+};
+
+/** A row of `tx_info` */
+const toTransactionInfo = (tx: any): TransactionInfo =>
+  <TransactionInfo>{
+    block: tx.block_hash,
+    blockHeight: tx.block_height ?? undefined,
+    deposit: tx.deposit,
+    fees: tx.fee,
+    hash: tx.tx_hash,
+    index: tx.tx_block_index,
+    invalidAfter: tx.invalid_after?.toString() ?? "",
+    invalidBefore: tx.invalid_before?.toString() ?? "",
+    slot: tx.absolute_slot.toString(),
+    size: tx.tx_size,
+  };
 
 export class KoiosProvider
   implements IFetcher, IListener, ISubmitter, IEvaluator
@@ -50,17 +78,22 @@ export class KoiosProvider
   private readonly _axiosInstance: AxiosInstance;
   private readonly _network: KoiosSupportedNetworks;
 
-  constructor(baseUrl: string);
+  constructor(baseUrl: string, token?: string);
   constructor(network: KoiosSupportedNetworks, token: string, version?: number);
 
   constructor(...args: unknown[]) {
     if (typeof args[0] === "string" && args[0].startsWith("http")) {
-      this._axiosInstance = axios.create({
-        baseURL: args[0],
-        headers: {
+      const config: CreateAxiosDefaults = { baseURL: args[0] };
+
+      // Only send a bearer token when one is given: "Bearer undefined" is
+      // rejected with 403 by the public Koios tier.
+      if (typeof args[1] === "string" && args[1].length > 0) {
+        config.headers = {
           Authorization: `Bearer ${args[1]}`,
-        },
-      });
+        };
+      }
+
+      this._axiosInstance = axios.create(config);
       this._network = "api";
     } else {
       let version = 1;
@@ -98,6 +131,7 @@ export class KoiosProvider
         _stake_addresses: [rewardAddress],
       });
 
+      assertFound(data, `Account ${rewardAddress}`);
       if (status === 200)
         return <AccountInfo>{
           poolId: data[0].delegated_pool,
@@ -127,6 +161,7 @@ export class KoiosProvider
 
   /**
    * Fetches transactions for a given address, paginated by `option.maxPage` pages of 1000 each.
+   * A failed request rejects.
    * @param address - The address to fetch transactions for
    * @param option - Pagination options
    */
@@ -134,79 +169,38 @@ export class KoiosProvider
     address: string,
     option: IFetcherOptions = DEFAULT_FETCHER_OPTIONS,
   ): Promise<TransactionInfo[]> {
-    const pageSize = 1000;
-    const allHashes: string[] = [];
-    let page = 0;
+    const order = option.order ?? "desc";
 
-    while (page < (option.maxPage ?? 100)) {
-      try {
-        const { data, status } = await this._axiosInstance.post(
-          `address_txs`,
-          { _addresses: [address] },
-          {
-            params: {
-              offset: page * pageSize,
-              limit: pageSize,
-              order: option.order,
-            },
-          },
-        );
-        if (status !== 200 && status !== 202) break;
-        const hashes: string[] = (data ?? []).map(
-          (tx: any) => tx.tx_hash as string,
-        );
-        allHashes.push(...hashes);
-        if (hashes.length < pageSize) break;
-        page++;
-      } catch (error) {
-        throwIfNoHttpResponse(error);
-        break;
-      }
+    // A Set, as a new block between two requests moves rows to the next page
+    const seen = new Set<string>();
+    for (let page = 0; page < (option.maxPage ?? 100); page++) {
+      const rows = await this.post(
+        `address_txs?offset=${page * PAGE}&limit=${PAGE}&order=block_height.${order},tx_hash.asc`,
+        { _addresses: [address] },
+      );
+      if (!Array.isArray(rows)) throw parseHttpError(rows);
+      for (const row of rows) seen.add(row.tx_hash);
+      if (rows.length < PAGE) break;
+    }
+    const hashes = [...seen];
+
+    const txs: TransactionInfo[] = [];
+    for (let i = 0; i < hashes.length; i += TX_BATCH) {
+      const rows = await this.post("tx_info", {
+        _tx_hashes: hashes.slice(i, i + TX_BATCH),
+      });
+      txs.push(...rows.map(toTransactionInfo));
     }
 
-    if (allHashes.length === 0) return [];
-
-    // Koios tx_info accepts up to 1000 hashes per request.
-    const batches: string[][] = [];
-    for (let i = 0; i < allHashes.length; i += 1000) {
-      batches.push(allHashes.slice(i, i + 1000));
-    }
-
-    const results: TransactionInfo[] = [];
-    for (const batch of batches) {
-      try {
-        const { data, status } = await this._axiosInstance.post(`tx_info`, {
-          _tx_hashes: batch,
-        });
-        if (status === 200 || status === 202) {
-          results.push(
-            ...data.map(
-              (tx: any) =>
-                <TransactionInfo>{
-                  block: tx.block_hash ?? "",
-                  deposit: tx.deposit?.toString() ?? "0",
-                  fees: tx.fee?.toString() ?? "0",
-                  hash: tx.tx_hash,
-                  index: tx.tx_block_index ?? 0,
-                  invalidAfter: tx.invalid_hereafter?.toString() ?? "",
-                  invalidBefore: tx.invalid_before?.toString() ?? "",
-                  slot: tx.absolute_slot?.toString() ?? "",
-                  size: tx.tx_size ?? 0,
-                },
-            ),
-          );
-        }
-      } catch (error) {
-        throwIfNoHttpResponse(error);
-        // Skip failed batches rather than aborting entirely.
-      }
-    }
-
-    return results;
+    // Koios answers in an order of its own
+    const direction = order === "asc" ? 1 : -1;
+    return txs.sort(
+      (a, b) => direction * (+a.slot - +b.slot || a.index - b.index),
+    );
   }
 
   /**
-   * UTXOs of the address.
+   * UTXOs of the address. A failed request rejects.
    * @param address - The address to fetch UTXO
    * @param asset - UTXOs of a given asset​
    * @returns - Array of UTxOs
@@ -217,7 +211,7 @@ export class KoiosProvider
         _addresses: [address],
       });
 
-      if (status === 200) {
+      if (status === 200 && Array.isArray(data)) {
         const utxos = <UTxO[]>(
           data
             .flatMap((info: { utxo_set: [] }) => info.utxo_set)
@@ -234,8 +228,7 @@ export class KoiosProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
+      throw parseHttpError(error);
     }
   }
 
@@ -281,6 +274,7 @@ export class KoiosProvider
       const { data, status } = await this._axiosInstance.get(
         `asset_info?_asset_policy=${policyId}&_asset_name=${assetName}`,
       );
+      assertFound(data, `Asset ${asset}`);
       if (status === 200)
         return <AssetMetadata>{
           ...data[0].minting_tx_metadata[721][policyId][toUTF8(assetName)],
@@ -302,7 +296,7 @@ export class KoiosProvider
       if (status !== 200 || !data[0]?.hash) throw parseHttpError(data);
       return await this.fetchBlockInfo(data[0].hash);
     } catch (error) {
-      throw typeof error === "string" ? error : parseHttpError(error);
+      throw parseHttpError(error);
     }
   }
 
@@ -330,8 +324,7 @@ export class KoiosProvider
         ...(scriptHash && { guardrailScriptHash: scriptHash }),
       };
     } catch (error) {
-      if (axios.isAxiosError(error)) throw parseHttpError(error);
-      throw error;
+      throw parseHttpError(error);
     }
   }
 
@@ -346,6 +339,7 @@ export class KoiosProvider
         _block_hashes: [hash],
       });
 
+      assertFound(data, `Block ${hash}`);
       if (status === 200)
         return <BlockInfo>{
           confirmations: data[0].num_confirmations,
@@ -400,7 +394,7 @@ export class KoiosProvider
 
   async fetchHandle(handle: string): Promise<AssetMetadata> {
     if (this._network !== "api") {
-      throw new Error(
+      throw unsupported(
         "Does not support fetching addresses by handle on non-mainnet networks.",
       );
     }
@@ -417,7 +411,7 @@ export class KoiosProvider
 
   async fetchHandleAddress(handle: string): Promise<string> {
     if (this._network !== "api") {
-      throw new Error(
+      throw unsupported(
         "Does not support fetching addresses by handle on non-mainnet networks.",
       );
     }
@@ -427,6 +421,7 @@ export class KoiosProvider
         `asset_addresses?_asset_policy=${SUPPORTED_HANDLES[1]}&_asset_name=${assetName}`,
       );
 
+      assertFound(data, `Handle ${handle}`);
       if (status === 200) return data[0].payment_address;
 
       throw parseHttpError(data);
@@ -451,6 +446,7 @@ export class KoiosProvider
         `epoch_params?_epoch_no=${epoch}`,
       );
 
+      assertFound(data, `Protocol parameters of epoch ${epoch}`);
       if (status === 200)
         return castProtocol({
           coinsPerUtxoSize: data[0].coins_per_utxo_size,
@@ -499,6 +495,7 @@ export class KoiosProvider
         `epoch_params?_epoch_no=${targetEpoch}`,
       );
 
+      assertFound(data, `Cost models of epoch ${targetEpoch}`);
       if (status === 200 && data[0]?.cost_models) {
         const cm = data[0].cost_models as Record<string, number[]>;
         return ["PlutusV1", "PlutusV2", "PlutusV3"]
@@ -523,19 +520,9 @@ export class KoiosProvider
         _tx_hashes: [hash],
       });
 
+      assertFound(data, `Transaction ${hash}`);
       if (status === 200 && data.length === 1) {
-        const transaction = <TransactionInfo>{
-          block: data[0].block_hash,
-          blockHeight: data[0].block_height ?? undefined,
-          deposit: data[0].deposit,
-          fees: data[0].fee,
-          hash: data[0].tx_hash,
-          index: data[0].tx_block_index,
-          invalidAfter: data[0].invalid_after?.toString() ?? "",
-          invalidBefore: data[0].invalid_before?.toString() ?? "",
-          slot: data[0].absolute_slot.toString(),
-          size: data[0].tx_size,
-        };
+        const transaction = toTransactionInfo(data[0]);
         const validContract =
           typeof data[0].valid_contract === "boolean"
             ? data[0].valid_contract
@@ -546,9 +533,6 @@ export class KoiosProvider
         };
       }
 
-      if (status === 200 && Array.isArray(data) && data.length === 0) {
-        throw { status: 404, message: `Transaction ${hash} not found` };
-      }
       throw parseHttpError(data);
     } catch (error) {
       throw parseHttpError(error);
@@ -597,6 +581,7 @@ export class KoiosProvider
         _bytecode: true,
       });
 
+      assertFound(data, `Transaction ${hash}`);
       if (status === 200) {
         const utxos: UTxO[] = data[0].outputs.map((utxo: KoiosUTxO) =>
           this.toUTxO(utxo, utxo.payment_addr.bech32),
@@ -631,9 +616,7 @@ export class KoiosProvider
       if (status === 200 && Array.isArray(data)) {
         const proposal = data.find((p: any) => p.proposal_index === certIndex);
         if (!proposal) {
-          throw new Error(
-            `Governance proposal not found: ${txHash}#${certIndex}`,
-          );
+          throw notFound(`Governance proposal ${txHash}#${certIndex}`);
         }
         return <GovernanceProposalInfo>{
           txHash: proposal.proposal_tx_hash,
@@ -758,7 +741,7 @@ export class KoiosProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseHttpError(error, SUBMIT_KINDS);
     }
   }
 
