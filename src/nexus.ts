@@ -17,7 +17,6 @@ import {
   ISubmitter,
   PlutusScript,
   Protocol,
-  RedeemerTagType,
   SUPPORTED_HANDLES,
   TransactionInfo,
   UTxO,
@@ -43,8 +42,10 @@ import {
   getAdditionalUtxos,
   notFound,
   parseAssetUnit,
+  parseEvaluationError,
   parseHttpError,
   SUBMIT_KINDS,
+  toRedeemerTag,
   unsupported,
 } from "./utils";
 import { readTransactionValidity } from "./utils/read-transaction-validity";
@@ -304,30 +305,9 @@ export class NexusProvider
       );
 
       if ((status === 200 || status === 202) && Array.isArray(data)) {
-        const tagMap: { [key: string]: RedeemerTagType } = {
-          spend: "SPEND",
-          mint: "MINT",
-          cert: "CERT",
-          certificate: "CERT",
-          publish: "CERT",
-          reward: "REWARD",
-          withdraw: "REWARD",
-          withdrawal: "REWARD",
-          vote: "VOTE",
-          voting: "VOTE",
-          propose: "PROPOSE",
-          proposing: "PROPOSE",
-        };
-
         return data.map((redeemer: NexusRedeemerEval) => {
-          const tag = tagMap[redeemer.redeemerTag.toLowerCase()];
-          if (!tag) {
-            throw new Error(
-              `Unknown redeemer tag from Nexus: ${redeemer.redeemerTag}`,
-            );
-          }
           return <Omit<Action, "data">>{
-            tag,
+            tag: toRedeemerTag(redeemer.redeemerTag),
             index: Number(redeemer.index),
             budget: {
               mem: Number(redeemer.exUnits.mem),
@@ -339,7 +319,7 @@ export class NexusProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseEvaluationError(error, cbor);
     }
   }
 

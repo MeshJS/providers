@@ -38,8 +38,10 @@ import {
   getAdditionalUtxos,
   notFound,
   parseAssetUnit,
+  parseEvaluationError,
   parseHttpError,
   SUBMIT_KINDS,
+  toRedeemerTag,
   unsupported,
 } from "./utils";
 import { readTransactionValidity } from "./utils/read-transaction-validity";
@@ -833,21 +835,14 @@ export class KoiosProvider
         headers,
       });
 
-      if (status === 200 || status === 202) {
-        if (!data.result || !data.result.length) {
-          return [];
-        }
-
+      if ((status === 200 || status === 202) && Array.isArray(data?.result)) {
         return data.result.map((val: any) => {
           if (!val.validator || !val.budget) {
             throw new Error("Invalid response format");
           }
           return <Omit<Action, "data">>{
             index: val.validator.index,
-            tag:
-              val.validator.purpose.toUpperCase() === "PUBLISH"
-                ? "CERT"
-                : val.validator.purpose.toUpperCase(),
+            tag: toRedeemerTag(val.validator.purpose),
             budget: {
               mem: val.budget.memory,
               steps: val.budget.cpu,
@@ -858,7 +853,7 @@ export class KoiosProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseEvaluationError(error, cbor);
     }
   }
 }

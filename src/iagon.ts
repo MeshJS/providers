@@ -18,7 +18,7 @@ import {
   NativeScript,
   PlutusScript,
   Protocol,
-  RedeemerTagType,
+  ProviderError,
   toBytes,
   TransactionInfo,
   UTxO,
@@ -34,19 +34,12 @@ import {
   emptyIfUnseen,
   parseAssetUnit,
   parseHttpError,
+  scriptFailed,
   SUBMIT_KINDS,
+  toRedeemerTag,
 } from "./utils";
 
 const PAGE = 100;
-
-const TAGS: Record<string, RedeemerTagType> = {
-  spend: "SPEND",
-  mint: "MINT",
-  publish: "CERT",
-  withdraw: "REWARD",
-  vote: "VOTE",
-  propose: "PROPOSE",
-};
 
 const isNotFound = (error: unknown) =>
   axios.isAxiosError(error) && error.response?.status === 404;
@@ -382,15 +375,22 @@ export class IagonInsightProvider
         data: { tx, additionalUtxos, additionalTxs },
         headers: { "Content-Type": "application/json" },
       });
+      if (!Array.isArray(res?.data)) throw parseHttpError(res);
       budgets = res.data;
     } catch (error) {
-      throw parseHttpError(error);
+      const failure = parseHttpError(error);
+      // 422 is the answer when a script fails
+      if (ProviderError.is(failure) && failure.status === 422) {
+        const { message } = failure;
+        throw scriptFailed({ message, logs: [] }, tx, failure);
+      }
+      throw failure;
     }
-    return budgets.map((b) => {
-      const tag = TAGS[b.purpose];
-      if (!tag) throw new Error(`Unknown redeemer purpose ${b.purpose}`);
-      return { tag, index: b.index, budget: { mem: b.memory, steps: b.cpu } };
-    });
+    return budgets.map((b) => ({
+      tag: toRedeemerTag(b.purpose),
+      index: b.index,
+      budget: { mem: b.memory, steps: b.cpu },
+    }));
   }
 
   onTxConfirmed(txHash: string, callback: () => void, limit = 100): void {

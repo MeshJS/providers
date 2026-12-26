@@ -18,7 +18,6 @@ import {
   NativeScript,
   PlutusScript,
   Protocol,
-  RedeemerTagType,
   SUPPORTED_HANDLES,
   TransactionInfo,
   Unit,
@@ -36,8 +35,10 @@ import {
   fetchPage,
   fetchPart,
   notFound,
+  parseEvaluationError,
   parseHttpError,
   SUBMIT_KINDS,
+  toRedeemerTag,
   unsupported,
 } from "./utils";
 import { parseAssetUnit } from "./utils/parse-asset-unit";
@@ -637,14 +638,6 @@ export class YaciProvider
         typeof evaluation === "object" &&
         !Array.isArray(evaluation)
       ) {
-        const tagMap: { [key: string]: RedeemerTagType } = {
-          spend: "SPEND",
-          mint: "MINT",
-          certificate: "CERT",
-          publish: "CERT",
-          reward: "REWARD",
-          vote: "VOTE",
-        };
         const result: Omit<Action, "data">[] = [];
 
         Object.keys(evaluation).forEach((key) => {
@@ -652,7 +645,6 @@ export class YaciProvider
           const { memory, steps } = evaluation[key] ?? {};
           if (
             !/^[a-z]+:\d+$/.test(key) ||
-            !Object.prototype.hasOwnProperty.call(tagMap, tagKey!) ||
             !Number.isSafeInteger(Number(index)) ||
             !Number.isSafeInteger(memory) ||
             memory < 0 ||
@@ -663,7 +655,7 @@ export class YaciProvider
           }
 
           result.push({
-            tag: tagMap[tagKey!]!,
+            tag: toRedeemerTag(tagKey!),
             index: Number(index),
             budget: { mem: memory, steps },
           });
@@ -674,7 +666,7 @@ export class YaciProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseEvaluationError(error, txHex);
     }
   }
 

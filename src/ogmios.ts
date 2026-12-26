@@ -8,7 +8,13 @@ import {
   UTxO,
 } from "@meshsdk/common";
 
-import { getAdditionalUtxos, parseHttpError, parseOgmiosError } from "./utils";
+import {
+  getAdditionalUtxos,
+  parseEvaluationError,
+  parseHttpError,
+  parseOgmiosError,
+  toRedeemerTag,
+} from "./utils";
 
 export class OgmiosProvider implements IEvaluator, ISubmitter {
   private readonly _baseUrl: string;
@@ -44,15 +50,14 @@ export class OgmiosProvider implements IEvaluator, ISubmitter {
         cbor,
       },
       additionalUtxo,
+    }).catch((error) => {
+      throw parseEvaluationError(error, cbor);
     });
 
     return Object.values(result).map((val: any) => {
       return <Omit<Action, "data">>{
         index: val.validator.index,
-        tag:
-          val.validator.purpose.toUpperCase() === "PUBLISH"
-            ? "CERT"
-            : val.validator.purpose.toUpperCase(),
+        tag: toRedeemerTag(val.validator.purpose),
         budget: {
           mem: val.budget.memory,
           steps: val.budget.cpu,
