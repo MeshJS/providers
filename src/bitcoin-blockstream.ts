@@ -3,6 +3,7 @@ import {
   type BlockstreamNetwork,
 } from "./bitcoin-esplora";
 import { IBitcoinProvider } from "./types/bitcoin";
+import { ProviderOptions } from "./types/provider-options";
 
 export type { BlockstreamNetwork };
 
@@ -32,8 +33,9 @@ export class BlockstreamBitcoinProvider
   extends EsploraBitcoinClient
   implements IBitcoinProvider
 {
-  constructor(network: BlockstreamNetwork) {
+  constructor(network: BlockstreamNetwork, options?: ProviderOptions) {
     super({
+      ...options,
       name: "BlockstreamBitcoinProvider",
       baseUrl: BASE_URLS[network],
     });

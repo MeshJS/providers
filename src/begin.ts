@@ -1,6 +1,7 @@
 import axios from "axios";
 
-import { parseHttpError } from "./utils";
+import { ProviderOptions } from "./types";
+import { parseHttpError, timeoutOf } from "./utils";
 
 /**
  * The BeginProvider class provides methods to query Begin ID.
@@ -17,13 +18,16 @@ export class BeginProvider {
   private readonly apikey: string;
   private readonly chainNumber = 1815;
   private readonly domainUrl = ".bgin.id";
+  private readonly timeoutMs: number;
 
   /**
    * Creates a new instance of the BeginProvider.
    * @param apikey The API key for querying Begin ID.
+   * @param options Optional timeout
    */
-  constructor(apikey?: string) {
+  constructor(apikey?: string, options?: ProviderOptions) {
     this.apikey = apikey ?? "31cab9edcc1c530e29924a56167d4ed17d50b7fds";
+    this.timeoutMs = timeoutOf(options);
   }
 
   /**
@@ -52,6 +56,7 @@ export class BeginProvider {
           "Content-Type": "application/json",
           Authorization: this.apikey,
         },
+        timeout: this.timeoutMs,
       });
 
       const { data, status } = await axiosInstance.post(``, {
@@ -104,6 +109,7 @@ export class BeginProvider {
           "Content-Type": "application/json",
           Authorization: this.apikey,
         },
+        timeout: this.timeoutMs,
       });
 
       const { data, status } = await axiosInstance.post(``, {

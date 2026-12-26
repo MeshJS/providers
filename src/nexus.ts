@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from "axios";
+import { AxiosInstance } from "axios";
 
 import {
   AccountInfo,
@@ -36,11 +36,14 @@ import {
   NexusRedeemerEval,
   NexusScript,
   NexusUTxO,
+  ProviderOptions,
 } from "./types";
 import {
+  createClient,
   fetchPage,
   getAdditionalUtxos,
   notFound,
+  optionsIn,
   parseAssetUnit,
   parseEvaluationError,
   parseHttpError,
@@ -229,11 +232,13 @@ export class NexusProvider
    * @param network Optional network the instance serves, sent as `?network=`.
    * Omit it and the server decides: from the API key if one is set, otherwise
    * preprod. Handle resolution treats an omitted network as `mainnet`.
+   * @param options Optional timeout
    */
   constructor(
     baseUrl: string,
     apiKey?: string,
     network?: NexusSupportedNetworks,
+    options?: ProviderOptions,
   );
 
   /**
@@ -244,8 +249,13 @@ export class NexusProvider
    * @param network Optional network, sent as `?network=` and used for handle
    * resolution. Must match the API key's own network or the request is a 400.
    * Handle resolution treats an omitted network as `mainnet`.
+   * @param options Optional timeout
    */
-  constructor(apiKey: string, network?: NexusSupportedNetworks);
+  constructor(
+    apiKey: string,
+    network?: NexusSupportedNetworks,
+    options?: ProviderOptions,
+  );
 
   constructor(...args: unknown[]) {
     const first = args[0] as string;
@@ -265,16 +275,19 @@ export class NexusProvider
 
     this._network = networkId ?? "CARDANO_MAINNET";
 
-    this._axiosInstance = axios.create({
-      baseURL,
-      headers: apiKey ? { "X-Api-Key": apiKey } : undefined,
-      // Sent on every request so unauthenticated / self-hosted instances
-      // (which otherwise default to preprod server-side) query the right
-      // chain. Only sent when the caller named a network: an API key is
-      // itself network-scoped, and a redundant-but-mismatched hint is a
-      // 400, so an omitted network must stay omitted on the wire.
-      params: networkId ? { network: networkId } : undefined,
-    });
+    this._axiosInstance = createClient(
+      {
+        baseURL,
+        headers: apiKey ? { "X-Api-Key": apiKey } : undefined,
+        // Sent on every request so unauthenticated / self-hosted instances
+        // (which otherwise default to preprod server-side) query the right
+        // chain. Only sent when the caller named a network: an API key is
+        // itself network-scoped, and a redundant-but-mismatched hint is a
+        // 400, so an omitted network must stay omitted on the wire.
+        params: networkId ? { network: networkId } : undefined,
+      },
+      optionsIn(args),
+    );
   }
 
   /**

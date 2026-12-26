@@ -29,8 +29,9 @@ import {
   toScriptRef,
 } from "@meshsdk/core-cst";
 
-import { IagonInsightBudget, IagonInsightUTxO } from "./types";
+import { IagonInsightBudget, IagonInsightUTxO, ProviderOptions } from "./types";
 import {
+  createClient,
   emptyIfUnseen,
   parseAssetUnit,
   parseHttpError,
@@ -64,8 +65,13 @@ export class IagonInsightProvider
   /**
    * @param apiKey Your Iagon Insight API key, from the dashboard
    * @param baseUrl Defaults to https://mainnet.insight.iagon.com. The key only goes out over https.
+   * @param options Optional timeout
    */
-  constructor(apiKey: string, baseUrl = "https://mainnet.insight.iagon.com") {
+  constructor(
+    apiKey: string,
+    baseUrl = "https://mainnet.insight.iagon.com",
+    options?: ProviderOptions,
+  ) {
     if (!apiKey) throw new Error("IagonInsightProvider needs an API key");
     const base = baseUrl.replace(/\/+$/, "");
     const url = new URL(base);
@@ -73,10 +79,10 @@ export class IagonInsightProvider
     if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
       throw new Error("IagonInsightProvider sends the API key only over https");
     }
-    this._axiosInstance = axios.create({
-      baseURL: base,
-      headers: { Authorization: `Bearer ${apiKey}` },
-    });
+    this._axiosInstance = createClient(
+      { baseURL: base, headers: { Authorization: `Bearer ${apiKey}` } },
+      options,
+    );
   }
 
   async fetchAccountInfo(address: string): Promise<AccountInfo> {
