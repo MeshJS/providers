@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from "axios";
+import { AxiosInstance } from "axios";
 
 import {
   AccountInfo,
@@ -17,7 +17,6 @@ import {
   ISubmitter,
   PlutusScript,
   Protocol,
-  RedeemerTagType,
   SUPPORTED_HANDLES,
   TransactionInfo,
   UTxO,
@@ -37,12 +36,20 @@ import {
   NexusRedeemerEval,
   NexusScript,
   NexusUTxO,
+  ProviderOptions,
 } from "./types";
 import {
+  createClient,
+  fetchPage,
   getAdditionalUtxos,
+  notFound,
+  optionsIn,
   parseAssetUnit,
+  parseEvaluationError,
   parseHttpError,
-  throwIfNoHttpResponse,
+  SUBMIT_KINDS,
+  toRedeemerTag,
+  unsupported,
 } from "./utils";
 import { readTransactionValidity } from "./utils/read-transaction-validity";
 
@@ -225,11 +232,13 @@ export class NexusProvider
    * @param network Optional network the instance serves, sent as `?network=`.
    * Omit it and the server decides: from the API key if one is set, otherwise
    * preprod. Handle resolution treats an omitted network as `mainnet`.
+   * @param options Optional timeout
    */
   constructor(
     baseUrl: string,
     apiKey?: string,
     network?: NexusSupportedNetworks,
+    options?: ProviderOptions,
   );
 
   /**
@@ -240,8 +249,13 @@ export class NexusProvider
    * @param network Optional network, sent as `?network=` and used for handle
    * resolution. Must match the API key's own network or the request is a 400.
    * Handle resolution treats an omitted network as `mainnet`.
+   * @param options Optional timeout
    */
-  constructor(apiKey: string, network?: NexusSupportedNetworks);
+  constructor(
+    apiKey: string,
+    network?: NexusSupportedNetworks,
+    options?: ProviderOptions,
+  );
 
   constructor(...args: unknown[]) {
     const first = args[0] as string;
@@ -261,16 +275,19 @@ export class NexusProvider
 
     this._network = networkId ?? "CARDANO_MAINNET";
 
-    this._axiosInstance = axios.create({
-      baseURL,
-      headers: apiKey ? { "X-Api-Key": apiKey } : undefined,
-      // Sent on every request so unauthenticated / self-hosted instances
-      // (which otherwise default to preprod server-side) query the right
-      // chain. Only sent when the caller named a network: an API key is
-      // itself network-scoped, and a redundant-but-mismatched hint is a
-      // 400, so an omitted network must stay omitted on the wire.
-      params: networkId ? { network: networkId } : undefined,
-    });
+    this._axiosInstance = createClient(
+      {
+        baseURL,
+        headers: apiKey ? { "X-Api-Key": apiKey } : undefined,
+        // Sent on every request so unauthenticated / self-hosted instances
+        // (which otherwise default to preprod server-side) query the right
+        // chain. Only sent when the caller named a network: an API key is
+        // itself network-scoped, and a redundant-but-mismatched hint is a
+        // 400, so an omitted network must stay omitted on the wire.
+        params: networkId ? { network: networkId } : undefined,
+      },
+      optionsIn(args),
+    );
   }
 
   /**
@@ -301,30 +318,9 @@ export class NexusProvider
       );
 
       if ((status === 200 || status === 202) && Array.isArray(data)) {
-        const tagMap: { [key: string]: RedeemerTagType } = {
-          spend: "SPEND",
-          mint: "MINT",
-          cert: "CERT",
-          certificate: "CERT",
-          publish: "CERT",
-          reward: "REWARD",
-          withdraw: "REWARD",
-          withdrawal: "REWARD",
-          vote: "VOTE",
-          voting: "VOTE",
-          propose: "PROPOSE",
-          proposing: "PROPOSE",
-        };
-
         return data.map((redeemer: NexusRedeemerEval) => {
-          const tag = tagMap[redeemer.redeemerTag.toLowerCase()];
-          if (!tag) {
-            // Throw a string, not an Error: the surrounding catch runs it through
-            // parseHttpError, which JSON.stringifies (an Error would become "{}").
-            throw `Unknown redeemer tag from Nexus: ${redeemer.redeemerTag}`;
-          }
           return <Omit<Action, "data">>{
-            tag,
+            tag: toRedeemerTag(redeemer.redeemerTag),
             index: Number(redeemer.index),
             budget: {
               mem: Number(redeemer.exUnits.mem),
@@ -336,7 +332,7 @@ export class NexusProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseEvaluationError(error, cbor);
     }
   }
 
@@ -357,7 +353,8 @@ export class NexusProvider
       if (status === 200 || status === 202)
         return <AccountInfo>{
           poolId: data.poolId,
-          active: data.active ?? data.activeEpoch != null,
+          // `active` says whether the account is delegated
+          active: data.registered ?? data.active ?? data.activeEpoch != null,
           balance: data.controlledAmount,
           rewards: data.withdrawableAmount,
           withdrawals: data.withdrawalsSum,
@@ -396,13 +393,13 @@ export class NexusProvider
       const fetcherOptions = { ...DEFAULT_FETCHER_OPTIONS, ...option };
 
       for (let page = 1; page <= fetcherOptions.maxPage!; page++) {
-        const { data, status } = await this._axiosInstance.get(
+        const rows = await fetchPage(
+          this._axiosInstance,
           `addresses/transactions/${address}?page=${page}&pageSize=${DEFAULT_PAGE_SIZE}`,
         );
-        if (status !== 200 && status !== 202) throw parseHttpError(data);
-        if (!data || data.length === 0) break;
+        if (rows.length === 0) break;
 
-        for (const tx of data) {
+        for (const tx of rows) {
           txs.push(<TransactionInfo>{
             hash: tx.txHash,
             index: tx.txIndex ?? 0,
@@ -423,7 +420,8 @@ export class NexusProvider
   }
 
   /**
-   * UTXOs of the address.
+   * UTXOs of the address. An address that the chain has never seen has none; a
+   * failed request rejects.
    * @param address - The address to fetch UTXOs for
    * @param asset - UTXOs of a given asset (policyId + assetName hex)
    * @returns - Array of UTxOs
@@ -437,27 +435,20 @@ export class NexusProvider
     // pagination and keeps returning full pages, so this can never loop forever.
     const MAX_PAGES = 10_000;
     const utxos: UTxO[] = [];
-    try {
-      for (let page = 1; page <= MAX_PAGES; page++) {
-        const { data, status } = await this._axiosInstance.get(
-          `${url}?page=${page}&pageSize=${DEFAULT_PAGE_SIZE}`,
-        );
-        if (status !== 200 && status !== 202) throw parseHttpError(data);
-        if (!data || data.length === 0) break;
-        for (const utxo of data as NexusAddressUTxO[]) {
-          utxos.push(this.toUTxO(utxo));
-        }
-        if (data.length < DEFAULT_PAGE_SIZE) break;
-      }
-      return utxos;
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const rows: NexusAddressUTxO[] = await fetchPage(
+        this._axiosInstance,
+        `${url}?page=${page}&pageSize=${DEFAULT_PAGE_SIZE}`,
+      );
+      utxos.push(...rows.map((utxo) => this.toUTxO(utxo)));
+      if (rows.length < DEFAULT_PAGE_SIZE) break;
     }
+    return utxos;
   }
 
   /**
-   * Fetches the asset addresses (holders) for a given asset.
+   * Fetches the asset addresses (holders) for a given asset. A failed request
+   * rejects.
    * @param asset - The asset to fetch addresses for
    */
   async fetchAssetAddresses(
@@ -470,30 +461,23 @@ export class NexusProvider
       page = 1,
       addresses: { address: string; quantity: string }[] = [],
     ): Promise<{ address: string; quantity: string }[]> => {
-      const { data, status } = await this._axiosInstance.get(
+      const rows = await fetchPage(
+        this._axiosInstance,
         `assets/${unit}/holders?page=${page}&pageSize=${DEFAULT_PAGE_SIZE}`,
       );
 
-      if (status === 200 || status === 202)
-        return data.length > 0
-          ? paginateAddresses(page + 1, [
-              ...addresses,
-              ...data.map((holder: { address: string; quantity: string }) => ({
-                address: holder.address,
-                quantity: holder.quantity,
-              })),
-            ])
-          : addresses;
-
-      throw parseHttpError(data);
+      return rows.length > 0
+        ? paginateAddresses(page + 1, [
+            ...addresses,
+            ...rows.map((holder: { address: string; quantity: string }) => ({
+              address: holder.address,
+              quantity: holder.quantity,
+            })),
+          ])
+        : addresses;
     };
 
-    try {
-      return await paginateAddresses();
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
-    }
+    return paginateAddresses();
   }
 
   /**
@@ -561,30 +545,23 @@ export class NexusProvider
     policyId: string,
     cursor = 1,
   ): Promise<{ assets: Asset[]; next: string | number | null }> {
-    try {
-      const { data, status } = await this._axiosInstance.get(
-        `policy/${policyId}/assets?page=${cursor}&pageSize=${DEFAULT_PAGE_SIZE}`,
-      );
+    const rows = await fetchPage(
+      this._axiosInstance,
+      `policy/${policyId}/assets?page=${cursor}&pageSize=${DEFAULT_PAGE_SIZE}`,
+    );
 
-      if (status === 200 || status === 202)
-        return {
-          assets: data.map((asset: { unit: string; quantity: string }) => ({
-            unit: asset.unit,
-            quantity: asset.quantity,
-          })),
-          next: data.length === DEFAULT_PAGE_SIZE ? Number(cursor) + 1 : null,
-        };
-
-      throw parseHttpError(data);
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return { assets: [], next: null };
-    }
+    return {
+      assets: rows.map((asset: { unit: string; quantity: string }) => ({
+        unit: asset.unit,
+        quantity: asset.quantity,
+      })),
+      next: rows.length === DEFAULT_PAGE_SIZE ? Number(cursor) + 1 : null,
+    };
   }
 
   async fetchHandle(handle: string): Promise<AssetMetadata> {
     if (this._network !== "CARDANO_MAINNET") {
-      throw new Error(
+      throw unsupported(
         "Does not support fetching addresses by handle on non-mainnet networks.",
       );
     }
@@ -600,7 +577,7 @@ export class NexusProvider
 
   async fetchHandleAddress(handle: string): Promise<string> {
     if (this._network !== "CARDANO_MAINNET") {
-      throw new Error(
+      throw unsupported(
         "Does not support fetching addresses by handle on non-mainnet networks.",
       );
     }
@@ -609,29 +586,21 @@ export class NexusProvider
       const addresses = await this.fetchAssetAddresses(
         `${SUPPORTED_HANDLES[1]}${assetName}`,
       );
-      return addresses[0]!.address;
+      if (!addresses[0]) throw notFound(`Handle ${handle}`);
+      return addresses[0].address;
     } catch (error) {
       throw parseHttpError(error);
     }
   }
 
   async fetchCostModels(epoch?: number): Promise<number[][]> {
-    let params: any;
-    try {
-      const url =
+    return toCostModelLists(
+      await this.get(
         epoch !== undefined && !isNaN(epoch)
           ? `epoch/params?epoch_no=${epoch}`
-          : `epoch/latest/parameters`;
-      const { data, status } = await this._axiosInstance.get(url);
-
-      if (status !== 200 && status !== 202) throw parseHttpError(data);
-      params = data;
-    } catch (error) {
-      throw parseHttpError(error);
-    }
-    // Mapped outside the try: parseHttpError would reduce an ordering error
-    // to "{}".
-    return toCostModelLists(params);
+          : `epoch/latest/parameters`,
+      ),
+    );
   }
 
   async fetchProtocolParameters(epoch = Number.NaN): Promise<Protocol> {
@@ -921,7 +890,7 @@ export class NexusProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseHttpError(error, SUBMIT_KINDS);
     }
   }
 

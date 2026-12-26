@@ -142,11 +142,11 @@ describe("YaciProvider fetchCostModels", () => {
     responseStatus = status;
     responseBody = { message: "Protocol parameters unavailable" };
 
-    const result = provider.fetchCostModels().catch((error) => {
-      throw JSON.parse(error);
+    await expect(provider.fetchCostModels()).rejects.toMatchObject({
+      message: "Protocol parameters unavailable",
+      status,
+      body: responseBody,
     });
-
-    await expect(result).rejects.toMatchObject({ status, data: responseBody });
   });
 
   it.each([202, 204])(

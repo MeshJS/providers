@@ -4,22 +4,56 @@ import {
   isNetwork,
   ISubmitter,
   Network,
+  ProviderError,
   SUPPORTED_OGMIOS_LINKS,
   UTxO,
 } from "@meshsdk/common";
 
-import { getAdditionalUtxos } from "./utils";
+import { ProviderOptions } from "./types";
+import {
+  getAdditionalUtxos,
+  optionsIn,
+  parseEvaluationError,
+  parseHttpError,
+  parseOgmiosError,
+  timeoutOf,
+  toRedeemerTag,
+  withTimeout,
+} from "./utils";
+
+/** Waits for a socket to open or to get a message. Rejects when it closes before that. */
+const next = (client: WebSocket, event: "open" | "message"): Promise<any> =>
+  new Promise((resolve, reject) => {
+    client.addEventListener(event, resolve, { once: true });
+    client.addEventListener(
+      "close",
+      ({ code, reason }: CloseEvent) => {
+        const what =
+          event === "open"
+            ? "No connection to Ogmios"
+            : "Ogmios closed the connection without an answer";
+        reject(
+          new ProviderError(`${what} (${reason || code})`, {
+            kind: "unavailable",
+          }),
+        );
+      },
+      { once: true },
+    );
+  });
 
 export class OgmiosProvider implements IEvaluator, ISubmitter {
   private readonly _baseUrl: string;
+  private readonly _timeoutMs: number;
 
-  constructor(baseUrl: string);
-  constructor(network: Network);
+  constructor(baseUrl: string, options?: ProviderOptions);
+  constructor(network: Network, options?: ProviderOptions);
 
   constructor(...args: unknown[]) {
     this._baseUrl = isNetwork(args[0])
       ? SUPPORTED_OGMIOS_LINKS[args[0]]
       : (args[0] as string);
+    this._timeoutMs = timeoutOf(optionsIn(args));
   }
 
   /**
@@ -39,53 +73,35 @@ export class OgmiosProvider implements IEvaluator, ISubmitter {
       additionalTxs,
     );
 
-    const client = await this.open();
-
-    this.send(client, "evaluateTransaction", {
+    const result = await this.request("evaluateTransaction", {
       transaction: {
         cbor,
       },
       additionalUtxo,
+    }).catch((error) => {
+      throw parseEvaluationError(error, cbor);
     });
 
-    return new Promise((resolve, reject) => {
-      client.addEventListener(
-        "message",
-        (response: MessageEvent<string>) => {
-          try {
-            const { result } = JSON.parse(response.data);
-            if (result) {
-              resolve(
-                Object.values(result).map((val: any) => {
-                  return <Omit<Action, "data">>{
-                    index: val.validator.index,
-                    tag:
-                      val.validator.purpose.toUpperCase() === "PUBLISH"
-                        ? "CERT"
-                        : val.validator.purpose.toUpperCase(),
-                    budget: {
-                      mem: val.budget.memory,
-                      steps: val.budget.cpu,
-                    },
-                  };
-                }),
-              );
-            } else {
-              reject(result);
-            }
-
-            client.close();
-          } catch (error) {
-            reject(error);
-          }
+    return Object.values(result).map((val: any) => {
+      return <Omit<Action, "data">>{
+        index: val.validator.index,
+        tag: toRedeemerTag(val.validator.purpose),
+        budget: {
+          mem: val.budget.memory,
+          steps: val.budget.cpu,
         },
-        { once: true },
-      );
+      };
     });
   }
 
   async onNextTx(callback: (tx: unknown) => void): Promise<() => void> {
-    const client = await this.open();
+    const client = new WebSocket(this._baseUrl);
+    try {
+      await withTimeout("Ogmios", this._timeoutMs, () => next(client, "open"));
+    } catch (error) {
+      client.close();
+      throw error;
+    }
 
     this.send(client, "acquireMempool", {});
 
@@ -115,79 +131,41 @@ export class OgmiosProvider implements IEvaluator, ISubmitter {
    * @returns The transaction hash of the submitted transaction
    */
   async submitTx(tx: string): Promise<string> {
-    const client = await this.open();
-
-    this.send(client, "submitTransaction", {
+    const result = await this.request("submitTransaction", {
       transaction: {
         cbor: tx,
       },
     });
-
-    return new Promise((resolve, reject) => {
-      client.addEventListener(
-        "message",
-        (response: MessageEvent<string>) => {
-          try {
-            const { result } = JSON.parse(response.data);
-
-            if (!result) {
-              reject(JSON.parse(response.data).error);
-            }
-
-            if (
-              result.transaction !== null &&
-              result.transaction !== undefined
-            ) {
-              resolve(result.transaction.id);
-            } else {
-              reject(result);
-            }
-
-            client.close();
-          } catch (error) {
-            reject(error);
-          }
-        },
-        { once: true },
-      );
-    });
+    if (!result.transaction) throw parseHttpError(result);
+    return result.transaction.id;
   }
 
   async fetchProtocolParameters(): Promise<any> {
-    const client = await this.open();
-
-    this.send(client, "queryLedgerState/protocolParameters", {});
-    return new Promise((resolve, reject) => {
-      client.addEventListener(
-        "message",
-        (response: MessageEvent<string>) => {
-          try {
-            const { result } = JSON.parse(response.data);
-
-            if (!result) {
-              reject(JSON.parse(response.data).error);
-            }
-
-            resolve(result);
-
-            client.close();
-          } catch (error) {
-            reject(error);
-          }
-        },
-        { once: true },
-      );
-    });
+    return this.request("queryLedgerState/protocolParameters", {});
   }
 
-  private async open(): Promise<WebSocket> {
+  /** Sends a request on a connection of its own, and gives the `result` of its answer */
+  private async request(method: string, params: unknown): Promise<any> {
     const client = new WebSocket(this._baseUrl);
-
-    await new Promise((resolve) => {
-      client.addEventListener("open", () => resolve(true), { once: true });
-    });
-
-    return client;
+    try {
+      const { data } = await withTimeout(
+        `Ogmios ${method}`,
+        this._timeoutMs,
+        async () => {
+          await next(client, "open");
+          this.send(client, method, params);
+          return next(client, "message");
+        },
+      );
+      const answer = JSON.parse(data);
+      if (answer.error) {
+        throw parseOgmiosError(answer, method === "submitTransaction");
+      }
+      if (!answer.result) throw parseHttpError(answer);
+      return answer.result;
+    } finally {
+      client.close();
+    }
   }
 
   private send(client: WebSocket, method: string, params: unknown) {

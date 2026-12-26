@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from "axios";
+import { AxiosInstance } from "axios";
 
 import {
   AccountInfo,
@@ -18,7 +18,7 @@ import {
   NativeScript,
   PlutusScript,
   Protocol,
-  RedeemerTagType,
+  ProviderError,
   SUPPORTED_HANDLES,
   TransactionInfo,
   Unit,
@@ -31,7 +31,19 @@ import {
 } from "@meshsdk/core-cst";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
-import { parseHttpError, throwIfNoHttpResponse } from "./utils";
+import { ProviderOptions, YaciStakeCertificate } from "./types";
+import {
+  createClient,
+  emptyIfUnseen,
+  fetchPage,
+  fetchPart,
+  notFound,
+  parseEvaluationError,
+  parseHttpError,
+  SUBMIT_KINDS,
+  toRedeemerTag,
+  unsupported,
+} from "./utils";
 import { parseAssetUnit } from "./utils/parse-asset-unit";
 
 /**
@@ -52,23 +64,27 @@ export class YaciProvider
   /**
    * Set the URL of the instance.
    * @param baseUrl The base URL of the instance.
+   * @param adminUrl Optional base URL of the admin API of a devnet
+   * @param options Optional timeout, for both APIs
    */
   constructor(
     baseUrl = "https://yaci-node.meshjs.dev/api/v1/",
     adminUrl?: string,
+    options?: ProviderOptions,
   ) {
-    this._axiosInstance = axios.create({
-      baseURL: baseUrl,
-    });
+    this._axiosInstance = createClient({ baseURL: baseUrl }, options);
     if (adminUrl) {
-      this._adminAxiosInstance = axios.create({
-        baseURL: adminUrl,
-      });
+      this._adminAxiosInstance = createClient({ baseURL: adminUrl }, options);
     }
   }
 
   /**
    * Obtain information about a specific stake account.
+   *
+   * Yaci Store does not tell whether an account is registered. `active` is true for an account
+   * with a pool or with rewards, else it is what the newest certificate of the account says. That
+   * is looked for among the last 1000 registrations and the last 1000 deregistrations: on a long
+   * chain, `active` can be false for an account that was registered before them.
    * @param address - Wallet address to fetch account information
    */
   async fetchAccountInfo(address: string): Promise<AccountInfo> {
@@ -84,9 +100,12 @@ export class YaciProvider
       if (status === 200)
         return <AccountInfo>{
           poolId: data.pool_id,
-          active: data.active || data.active_epoch !== null,
-          balance: data.controlled_amount,
-          rewards: data.withdrawable_amount,
+          active:
+            data.pool_id != null ||
+            data.withdrawable_amount > 0 ||
+            (await this.hasRegistration(rewardAddress)),
+          balance: data.controlled_amount?.toString(),
+          rewards: data.withdrawable_amount?.toString(),
           withdrawals: data.withdrawals_sum,
         };
 
@@ -100,27 +119,23 @@ export class YaciProvider
     scriptHash: string,
   ): Promise<string | undefined> => {
     if (scriptHash) {
-      const { data, status } = await this._axiosInstance.get(
+      const { type } = await fetchPart(
+        this._axiosInstance,
         `scripts/${scriptHash}`,
       );
-
-      if (status === 200) {
-        let script;
-        if (data.type.startsWith("plutus")) {
-          const plutusScript = await this.fetchPlutusScriptCBOR(scriptHash);
-          const normalized = normalizePlutusScript(plutusScript, "DoubleCBOR");
-          script = <PlutusScript>{
-            version: data.type.replace("plutus", ""),
-            code: normalized,
-          };
-        } else {
-          script = await this.fetchNativeScriptJSON(scriptHash);
-        }
-
-        return toScriptRef(script).toCbor();
+      let script;
+      if (type.startsWith("plutus")) {
+        const plutusScript = await this.fetchPlutusScriptCBOR(scriptHash);
+        const normalized = normalizePlutusScript(plutusScript, "DoubleCBOR");
+        script = <PlutusScript>{
+          version: type.replace("plutus", ""),
+          code: normalized,
+        };
+      } else {
+        script = await this.fetchNativeScriptJSON(scriptHash);
       }
 
-      throw parseHttpError(data);
+      return toScriptRef(script).toCbor();
     }
 
     return undefined;
@@ -151,6 +166,56 @@ export class YaciProvider
     },
   });
 
+  /** Whether the newest certificate of a stake address is a registration */
+  private async hasRegistration(rewardAddress: string): Promise<boolean> {
+    try {
+      const [registrations, deregistrations] = await Promise.all([
+        this.fetchCertificates("registrations", rewardAddress),
+        this.fetchCertificates("deregistrations", rewardAddress),
+      ]);
+      const [newest] = [...registrations.found, ...deregistrations.found].sort(
+        (a, b) =>
+          b.slot - a.slot ||
+          b.tx_index - a.tx_index ||
+          b.cert_index - a.cert_index,
+      );
+      return (
+        newest?.type === "STAKE_REGISTRATION" &&
+        // Else a newer deregistration may be among those that were not read
+        newest.slot > deregistrations.readTo
+      );
+    } catch (error) {
+      // A store without these endpoints: nothing says that the account is registered
+      if (ProviderError.is(error) && error.status === 404) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * Certificates of a stake address, the newest one among them, and the slot down to which the
+   * list was read, 0 for all of it. Yaci Store lists the certificates of all addresses together,
+   * the newest slot first and in no order inside a slot.
+   */
+  private async fetchCertificates(
+    kind: "registrations" | "deregistrations",
+    rewardAddress: string,
+  ): Promise<{ found: YaciStakeCertificate[]; readTo: number }> {
+    const found: YaciStakeCertificate[] = [];
+    let readTo = 0;
+    for (let page = 1; page <= 10; page++) {
+      const rows: YaciStakeCertificate[] = await fetchPage(
+        this._axiosInstance,
+        `stake/${kind}?page=${page}&count=100`,
+      );
+      found.push(...rows.filter(({ address }) => address === rewardAddress));
+      // A page that is not full is the last one
+      readTo = rows[99]?.slot ?? 0;
+      // All that is left is older than what is found, or there is nothing left
+      if (!readTo || (found[0] && readTo < found[0].slot)) break;
+    }
+    return { found, readTo };
+  }
+
   /**
    * Fetches the assets for a given address.
    * @param address - The address to fetch assets for
@@ -164,7 +229,7 @@ export class YaciProvider
   }
 
   /**
-   * UTXOs of the address.
+   * UTXOs of the address. A failed request rejects.
    * @param address - The address to fetch UTXO
    * @param asset - UTXOs of a given asset​
    * @returns - Array of UTxOs
@@ -177,35 +242,26 @@ export class YaciProvider
       page = 1,
       utxos: UTxO[] = [],
     ): Promise<UTxO[]> => {
-      const { data, status } = await this._axiosInstance.get(
-        `${url}?page=${page}`,
-      );
+      const rows = await fetchPage(this._axiosInstance, `${url}?page=${page}`);
 
-      if (status === 200)
-        return data.length > 0
-          ? paginateUTxOs(page + 1, [
-              ...utxos,
-              ...(await Promise.all(
-                data.map((utxo: any) => this.toUTxO(utxo, utxo.tx_hash)),
-              )),
-            ])
-          : utxos;
-
-      throw parseHttpError(data);
+      return rows.length > 0
+        ? paginateUTxOs(page + 1, [
+            ...utxos,
+            ...(await Promise.all(
+              rows.map((utxo) => this.toUTxO(utxo, utxo.tx_hash)),
+            )),
+          ])
+        : utxos;
     };
 
-    try {
-      return await paginateUTxOs();
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
-    }
+    return paginateUTxOs();
   }
 
   /**
    * Fetches transactions for a given address using the Blockfrost-compatible
    * `/addresses/{address}/transactions` endpoint, then resolves full
-   * `TransactionInfo` via `/txs/{hash}` for each transaction.
+   * `TransactionInfo` via `/txs/{hash}` for each transaction. A failed request
+   * rejects; transactions that the store has pruned are left out.
    * @param address - The Cardano address to query
    * @param option - Pagination options (maxPage, order)
    */
@@ -217,34 +273,26 @@ export class YaciProvider
     const results: TransactionInfo[] = [];
 
     for (let page = 1; page <= (option.maxPage ?? 100); page++) {
-      let hashes: string[];
-      try {
-        const { data, status } = await this._axiosInstance.get(
-          `addresses/${address}/transactions?page=${page}&count=${pageSize}&order=${option.order}`,
-        );
-        if (status !== 200 || !Array.isArray(data)) break;
-        hashes = data.map((entry: any) => entry.tx_hash as string);
-        if (hashes.length === 0) break;
-      } catch (error) {
-        throwIfNoHttpResponse(error);
-        break;
-      }
-
-      const txInfos = await Promise.allSettled(
-        hashes.map((h) => this.fetchTxInfo(h)),
+      const rows = await fetchPage(
+        this._axiosInstance,
+        `addresses/${address}/transactions?page=${page}&count=${pageSize}&order=${option.order ?? "desc"}`,
       );
-      for (const result of txInfos) {
-        if (result.status === "fulfilled") results.push(result.value);
-      }
+      // The store goes on listing the transactions that it has pruned
+      const found = await Promise.all(
+        rows.map(({ tx_hash: hash }) =>
+          this.fetchTxInfo(hash).then((info) => [info], emptyIfUnseen),
+        ),
+      );
+      results.push(...found.flat());
 
-      if (hashes.length < pageSize) break;
+      if (rows.length < pageSize) break;
     }
 
     return results;
   }
 
   /**
-   * Fetches the asset addresses for a given asset.
+   * Fetches the asset addresses for a given asset. A failed request rejects.
    * @param asset - The asset to fetch addresses for
    */
   async fetchAssetAddresses(
@@ -255,24 +303,17 @@ export class YaciProvider
       addresses: T[] = [],
     ): Promise<T[]> => {
       const { policyId, assetName } = parseAssetUnit(asset);
-      const { data, status } = await this._axiosInstance.get(
+      const rows = await fetchPage(
+        this._axiosInstance,
         `assets/${policyId}${assetName}/addresses?page=${page}`,
       );
 
-      if (status === 200)
-        return data.length > 0
-          ? paginateAddresses(page + 1, [...addresses, ...data])
-          : addresses;
-
-      throw parseHttpError(data);
+      return rows.length > 0
+        ? paginateAddresses(page + 1, [...addresses, ...rows])
+        : addresses;
     };
 
-    try {
-      return await paginateAddresses<{ address: string; quantity: string }>();
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
-    }
+    return paginateAddresses<{ address: string; quantity: string }>();
   }
 
   /**
@@ -338,7 +379,7 @@ export class YaciProvider
   }
 
   /**
-   * Fetches the list of assets for a given policy ID.
+   * Fetches the list of assets for a given policy ID. A failed request rejects.
    * @param policyId The policy ID to fetch assets for
    * @param cursor The cursor for pagination
    * @returns The list of assets and the next cursor
@@ -347,31 +388,24 @@ export class YaciProvider
     policyId: string,
     cursor = 1,
   ): Promise<{ assets: Asset[]; next: string | number | null }> {
-    try {
-      const { data, status } = await this._axiosInstance.get(
-        `assets/policy/${policyId}?page=${cursor}`,
-      );
+    const rows = await fetchPage(
+      this._axiosInstance,
+      `assets/policy/${policyId}?page=${cursor}`,
+    );
 
-      if (status === 200)
-        return {
-          assets: data.map((asset: any) => ({
-            unit: asset.asset,
-            quantity: asset.quantity,
-          })),
-          next: data.length === 100 ? cursor + 1 : null,
-        };
-
-      throw parseHttpError(data);
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return { assets: [], next: null };
-    }
+    return {
+      assets: rows.map((asset) => ({
+        unit: asset.asset,
+        quantity: asset.quantity,
+      })),
+      next: rows.length === 100 ? Number(cursor) + 1 : null,
+    };
   }
 
   async fetchHandle(handle: string): Promise<object> {
     // ADA Handles are mainnet-only NFTs. Yaci DevKit is a local devnet tool
     // and has no handle registry — this method cannot be implemented here.
-    throw new Error(
+    throw unsupported(
       "fetchHandle is not supported by YaciProvider (Yaci DevKit is a local devnet with no ADA Handle registry).",
     );
   }
@@ -383,7 +417,10 @@ export class YaciProvider
         `assets/${SUPPORTED_HANDLES[1]}${assetName}/addresses`,
       );
 
-      if (status === 200) return data[0].address;
+      if (status === 200) {
+        if (data.length === 0) throw notFound(`Handle ${handle}`);
+        return data[0].address;
+      }
 
       throw parseHttpError(data);
     } catch (error) {
@@ -629,7 +666,7 @@ export class YaciProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseHttpError(error, SUBMIT_KINDS);
     }
   }
 
@@ -661,14 +698,6 @@ export class YaciProvider
         typeof evaluation === "object" &&
         !Array.isArray(evaluation)
       ) {
-        const tagMap: { [key: string]: RedeemerTagType } = {
-          spend: "SPEND",
-          mint: "MINT",
-          certificate: "CERT",
-          publish: "CERT",
-          reward: "REWARD",
-          vote: "VOTE",
-        };
         const result: Omit<Action, "data">[] = [];
 
         Object.keys(evaluation).forEach((key) => {
@@ -676,7 +705,6 @@ export class YaciProvider
           const { memory, steps } = evaluation[key] ?? {};
           if (
             !/^[a-z]+:\d+$/.test(key) ||
-            !Object.prototype.hasOwnProperty.call(tagMap, tagKey!) ||
             !Number.isSafeInteger(Number(index)) ||
             !Number.isSafeInteger(memory) ||
             memory < 0 ||
@@ -687,7 +715,7 @@ export class YaciProvider
           }
 
           result.push({
-            tag: tagMap[tagKey!]!,
+            tag: toRedeemerTag(tagKey!),
             index: Number(index),
             budget: { mem: memory, steps },
           });
@@ -698,14 +726,14 @@ export class YaciProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseEvaluationError(error, txHex);
     }
   }
 
   async getDevnetInfo(): Promise<void> {
     try {
       if (this._adminAxiosInstance === undefined)
-        throw parseHttpError("Admin URL not provided");
+        throw new Error("Admin URL not provided");
       const { status, data } = await this._adminAxiosInstance.get(
         `local-cluster/api/admin/devnet`,
       );
@@ -722,7 +750,7 @@ export class YaciProvider
   async getGenesisByEra(era: string): Promise<void> {
     try {
       if (this._adminAxiosInstance === undefined)
-        throw parseHttpError("Admin URL not provided");
+        throw new Error("Admin URL not provided");
       const { status, data } = await this._adminAxiosInstance.get(
         `local-cluster/api/admin/devnet/genesis/${era}`,
       );
@@ -744,7 +772,7 @@ export class YaciProvider
   async addressTopup(address: string, amount: string): Promise<void> {
     try {
       if (this._adminAxiosInstance === undefined)
-        throw parseHttpError("Admin URL not provided");
+        throw new Error("Admin URL not provided");
       const headers = { "Content-Type": "application/json", accept: "*/*" };
       const { status, data } = await this._adminAxiosInstance.post(
         "local-cluster/api/addresses/topup",
@@ -764,25 +792,15 @@ export class YaciProvider
   }
 
   private async fetchPlutusScriptCBOR(scriptHash: string): Promise<string> {
-    const { data, status } = await this._axiosInstance.get(
-      `scripts/${scriptHash}/cbor`,
-    );
-
-    if (status === 200) return data.cbor;
-
-    throw parseHttpError(data);
+    const url = `scripts/${scriptHash}/cbor`;
+    return (await fetchPart(this._axiosInstance, url)).cbor;
   }
 
   private async fetchNativeScriptJSON(
     scriptHash: string,
   ): Promise<NativeScript> {
-    const { data, status } = await this._axiosInstance.get(
-      `scripts/${scriptHash}/json`,
-    );
-
-    if (status === 200) return data.json;
-
-    throw parseHttpError(data);
+    const url = `scripts/${scriptHash}/json`;
+    return (await fetchPart(this._axiosInstance, url)).json;
   }
 }
 
