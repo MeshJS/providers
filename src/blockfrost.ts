@@ -18,6 +18,7 @@ import {
   NativeScript,
   PlutusScript,
   Protocol,
+  ProviderError,
   RedeemerTagType,
   SUPPORTED_HANDLES,
   toBytes,
@@ -34,10 +35,14 @@ import { utxosToAssets } from "./common/utxos-to-assets";
 import { OfflineFetcher } from "./offline/offline-fetcher";
 import { BlockfrostAsset, BlockfrostUTxO } from "./types";
 import {
+  fetchPart,
   getAdditionalUtxos,
+  notFound,
   parseAssetUnit,
   parseHttpError,
+  SUBMIT_KINDS,
   throwIfNoHttpResponse,
+  unsupported,
 } from "./utils";
 
 export type BlockfrostCachingOptions = {
@@ -499,7 +504,7 @@ export class BlockfrostProvider
 
   async fetchHandle(handle: string): Promise<AssetMetadata> {
     if (this._network !== "mainnet") {
-      throw new Error(
+      throw unsupported(
         "Does not support fetching addresses by handle on non-mainnet networks.",
       );
     }
@@ -516,7 +521,7 @@ export class BlockfrostProvider
 
   async fetchHandleAddress(handle: string): Promise<string> {
     if (this._network !== "mainnet") {
-      throw new Error(
+      throw unsupported(
         "Does not support fetching addresses by handle on non-mainnet networks.",
       );
     }
@@ -526,7 +531,10 @@ export class BlockfrostProvider
         `assets/${SUPPORTED_HANDLES[1]}${assetName}/addresses`,
       );
 
-      if (status === 200 || status == 202) return data[0].address;
+      if (status === 200 || status == 202) {
+        if (data.length === 0) throw notFound(`Handle ${handle}`);
+        return data[0].address;
+      }
 
       throw parseHttpError(data);
     } catch (error) {
@@ -535,36 +543,13 @@ export class BlockfrostProvider
   }
 
   async fetchCostModels(epoch?: number): Promise<number[][]> {
-    if (epoch) {
-      try {
-        const { data, status } = await this._axiosInstance.get(
-          `/epochs/${epoch}/parameters`,
-        );
-
-        if (status === 200) {
-          return [
-            data.cost_models_raw.PlutusV1,
-            data.cost_models_raw.PlutusV2,
-            data.cost_models_raw.PlutusV3,
-          ];
-        }
-      } catch (error) {
-        throw parseHttpError(error);
-      }
-    } else {
-      const { data, status } = await this._axiosInstance.get(
-        `/epochs/latest/parameters`,
-      );
-
-      if (status === 200) {
-        return [
-          data.cost_models_raw.PlutusV1,
-          data.cost_models_raw.PlutusV2,
-          data.cost_models_raw.PlutusV3,
-        ];
-      }
+    const { cost_models_raw: models } = await this.get(
+      `/epochs/${epoch || "latest"}/parameters`,
+    );
+    if (!models) {
+      throw new Error("Cost models are not available from Blockfrost API.");
     }
-    throw new Error("Cost models are not available from Blockfrost API.");
+    return [models.PlutusV1, models.PlutusV2, models.PlutusV3];
   }
 
   /**
@@ -620,10 +605,10 @@ export class BlockfrostProvider
         `txs/${hash}`,
       );
       if (status === 200 || status == 202) {
-        const { data, status } = await this._axiosInstance.get(
+        const data = await fetchPart(
+          this._axiosInstance,
           `/txs/${txData.hash}/utxos`,
         );
-        if (status !== 200) throw parseHttpError(data);
         return <TransactionInfo>{
           block: txData.block,
           blockHeight: txData.block_height ?? undefined,
@@ -705,11 +690,13 @@ export class BlockfrostProvider
           droppedEpoch: data.dropped_epoch,
           expiredEpoch: data.expired_epoch,
           expiration: data.expiration,
-          metadata: (
-            await this._axiosInstance.get(
-              `governance/proposals/${txHash}/${certIndex}/metadata`,
-            )
-          ).data,
+          metadata: await this.get(
+            `governance/proposals/${txHash}/${certIndex}/metadata`,
+          ).catch((error) => {
+            // The proposal is there, it only has no metadata
+            if (ProviderError.is(error) && error.kind === "notFound") return;
+            throw error;
+          }),
         };
       throw parseHttpError(data);
     } catch (error) {
@@ -824,7 +811,7 @@ export class BlockfrostProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseHttpError(error, SUBMIT_KINDS);
     }
   }
 
@@ -832,27 +819,23 @@ export class BlockfrostProvider
     scriptHash: string,
   ): Promise<string | undefined> => {
     if (scriptHash) {
-      const { data, status } = await this._axiosInstance.get(
+      const { type } = await fetchPart(
+        this._axiosInstance,
         `scripts/${scriptHash}`,
       );
-
-      if (status === 200 || status == 202) {
-        let script;
-        if (data.type.startsWith("plutus")) {
-          const plutusScript = await this.fetchPlutusScriptCBOR(scriptHash);
-          const normalized = normalizePlutusScript(plutusScript, "DoubleCBOR");
-          script = <PlutusScript>{
-            version: data.type.replace("plutus", ""),
-            code: normalized,
-          };
-        } else {
-          script = await this.fetchNativeScriptJSON(scriptHash);
-        }
-
-        return toScriptRef(script).toCbor().toString();
+      let script;
+      if (type.startsWith("plutus")) {
+        const plutusScript = await this.fetchPlutusScriptCBOR(scriptHash);
+        const normalized = normalizePlutusScript(plutusScript, "DoubleCBOR");
+        script = <PlutusScript>{
+          version: type.replace("plutus", ""),
+          code: normalized,
+        };
+      } else {
+        script = await this.fetchNativeScriptJSON(scriptHash);
       }
 
-      throw parseHttpError(data);
+      return toScriptRef(script).toCbor().toString();
     }
 
     return undefined;
@@ -879,25 +862,15 @@ export class BlockfrostProvider
   });
 
   private async fetchPlutusScriptCBOR(scriptHash: string): Promise<string> {
-    const { data, status } = await this._axiosInstance.get(
-      `scripts/${scriptHash}/cbor`,
-    );
-
-    if (status === 200 || status == 202) return data.cbor;
-
-    throw parseHttpError(data);
+    const url = `scripts/${scriptHash}/cbor`;
+    return (await fetchPart(this._axiosInstance, url)).cbor;
   }
 
   private async fetchNativeScriptJSON(
     scriptHash: string,
   ): Promise<NativeScript> {
-    const { data, status } = await this._axiosInstance.get(
-      `scripts/${scriptHash}/json`,
-    );
-
-    if (status === 200 || status == 202) return data.json;
-
-    throw parseHttpError(data);
+    const url = `scripts/${scriptHash}/json`;
+    return (await fetchPart(this._axiosInstance, url)).json;
   }
 
   /**

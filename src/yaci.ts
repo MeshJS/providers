@@ -31,7 +31,14 @@ import {
 } from "@meshsdk/core-cst";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
-import { parseHttpError, throwIfNoHttpResponse } from "./utils";
+import {
+  fetchPart,
+  notFound,
+  parseHttpError,
+  SUBMIT_KINDS,
+  throwIfNoHttpResponse,
+  unsupported,
+} from "./utils";
 import { parseAssetUnit } from "./utils/parse-asset-unit";
 
 /**
@@ -100,27 +107,23 @@ export class YaciProvider
     scriptHash: string,
   ): Promise<string | undefined> => {
     if (scriptHash) {
-      const { data, status } = await this._axiosInstance.get(
+      const { type } = await fetchPart(
+        this._axiosInstance,
         `scripts/${scriptHash}`,
       );
-
-      if (status === 200) {
-        let script;
-        if (data.type.startsWith("plutus")) {
-          const plutusScript = await this.fetchPlutusScriptCBOR(scriptHash);
-          const normalized = normalizePlutusScript(plutusScript, "DoubleCBOR");
-          script = <PlutusScript>{
-            version: data.type.replace("plutus", ""),
-            code: normalized,
-          };
-        } else {
-          script = await this.fetchNativeScriptJSON(scriptHash);
-        }
-
-        return toScriptRef(script).toCbor();
+      let script;
+      if (type.startsWith("plutus")) {
+        const plutusScript = await this.fetchPlutusScriptCBOR(scriptHash);
+        const normalized = normalizePlutusScript(plutusScript, "DoubleCBOR");
+        script = <PlutusScript>{
+          version: type.replace("plutus", ""),
+          code: normalized,
+        };
+      } else {
+        script = await this.fetchNativeScriptJSON(scriptHash);
       }
 
-      throw parseHttpError(data);
+      return toScriptRef(script).toCbor();
     }
 
     return undefined;
@@ -371,7 +374,7 @@ export class YaciProvider
   async fetchHandle(handle: string): Promise<object> {
     // ADA Handles are mainnet-only NFTs. Yaci DevKit is a local devnet tool
     // and has no handle registry — this method cannot be implemented here.
-    throw new Error(
+    throw unsupported(
       "fetchHandle is not supported by YaciProvider (Yaci DevKit is a local devnet with no ADA Handle registry).",
     );
   }
@@ -383,7 +386,10 @@ export class YaciProvider
         `assets/${SUPPORTED_HANDLES[1]}${assetName}/addresses`,
       );
 
-      if (status === 200) return data[0].address;
+      if (status === 200) {
+        if (data.length === 0) throw notFound(`Handle ${handle}`);
+        return data[0].address;
+      }
 
       throw parseHttpError(data);
     } catch (error) {
@@ -629,7 +635,7 @@ export class YaciProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseHttpError(error, SUBMIT_KINDS);
     }
   }
 
@@ -705,7 +711,7 @@ export class YaciProvider
   async getDevnetInfo(): Promise<void> {
     try {
       if (this._adminAxiosInstance === undefined)
-        throw parseHttpError("Admin URL not provided");
+        throw new Error("Admin URL not provided");
       const { status, data } = await this._adminAxiosInstance.get(
         `local-cluster/api/admin/devnet`,
       );
@@ -722,7 +728,7 @@ export class YaciProvider
   async getGenesisByEra(era: string): Promise<void> {
     try {
       if (this._adminAxiosInstance === undefined)
-        throw parseHttpError("Admin URL not provided");
+        throw new Error("Admin URL not provided");
       const { status, data } = await this._adminAxiosInstance.get(
         `local-cluster/api/admin/devnet/genesis/${era}`,
       );
@@ -744,7 +750,7 @@ export class YaciProvider
   async addressTopup(address: string, amount: string): Promise<void> {
     try {
       if (this._adminAxiosInstance === undefined)
-        throw parseHttpError("Admin URL not provided");
+        throw new Error("Admin URL not provided");
       const headers = { "Content-Type": "application/json", accept: "*/*" };
       const { status, data } = await this._adminAxiosInstance.post(
         "local-cluster/api/addresses/topup",
@@ -764,25 +770,15 @@ export class YaciProvider
   }
 
   private async fetchPlutusScriptCBOR(scriptHash: string): Promise<string> {
-    const { data, status } = await this._axiosInstance.get(
-      `scripts/${scriptHash}/cbor`,
-    );
-
-    if (status === 200) return data.cbor;
-
-    throw parseHttpError(data);
+    const url = `scripts/${scriptHash}/cbor`;
+    return (await fetchPart(this._axiosInstance, url)).cbor;
   }
 
   private async fetchNativeScriptJSON(
     scriptHash: string,
   ): Promise<NativeScript> {
-    const { data, status } = await this._axiosInstance.get(
-      `scripts/${scriptHash}/json`,
-    );
-
-    if (status === 200) return data.json;
-
-    throw parseHttpError(data);
+    const url = `scripts/${scriptHash}/json`;
+    return (await fetchPart(this._axiosInstance, url)).json;
   }
 }
 
