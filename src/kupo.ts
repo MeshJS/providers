@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from "axios";
+import { AxiosInstance } from "axios";
 
 import {
   AccountInfo,
@@ -13,7 +13,8 @@ import {
   UTxO,
 } from "@meshsdk/common";
 
-import { parseHttpError } from "./utils";
+import { ProviderOptions } from "./types";
+import { createClient, parseHttpError, unsupported } from "./utils";
 
 // Unfortunately, Kupo is specifically used for fetching UTxOs and does not implement all methods of the IFetcher interface.
 // Kupo is a specialized service for indexing Transaction outputs (UTxOs) and does not provide all the
@@ -21,11 +22,13 @@ import { parseHttpError } from "./utils";
 export class KupoProvider implements IFetcher {
   baseUrl: string;
   private readonly _axiosInstance: AxiosInstance;
-  constructor(baseUrl: string) {
+  /**
+   * @param baseUrl The base URL of the instance
+   * @param options Optional timeout
+   */
+  constructor(baseUrl: string, options?: ProviderOptions) {
     this.baseUrl = baseUrl;
-    this._axiosInstance = axios.create({
-      baseURL: this.baseUrl,
-    });
+    this._axiosInstance = createClient({ baseURL: this.baseUrl }, options);
   }
   /**
    * Not available via Kupo.
@@ -33,37 +36,32 @@ export class KupoProvider implements IFetcher {
    * Use a companion HTTP provider (Koios, Blockfrost, etc.) to fetch account info.
    */
   fetchAccountInfo(_address: string): Promise<AccountInfo> {
-    throw new Error(
+    throw unsupported(
       "fetchAccountInfo is not supported by KupoProvider: Kupo only indexes UTxOs and has no stake-account endpoint.",
     );
   }
   async fetchAddressUTxOs(address: string, asset?: string): Promise<UTxO[]> {
-    const { status, data } = await this.get(`${address}?unspent`);
-    if (status === 200) {
-      return data
-        .map((utxo: any) => {
-          const meshValue: Asset[] = this.kupoValueToMeshValue(utxo.value);
-          if (asset) {
-            if (!meshValue.some((v) => v.unit === asset)) {
-              return null; // Skip UTxO if it does not contain the specified asset
-            }
+    const matches = await this.matches(`${address}?unspent`);
+    return matches
+      .map((utxo: any) => {
+        const meshValue: Asset[] = this.kupoValueToMeshValue(utxo.value);
+        if (asset) {
+          if (!meshValue.some((v) => v.unit === asset)) {
+            return null; // Skip UTxO if it does not contain the specified asset
           }
-          return {
-            input: {
-              txHash: utxo.transaction_id,
-              outputIndex: utxo.output_index,
-            },
-            output: {
-              address: utxo.address,
-              amount: this.kupoValueToMeshValue(utxo.value),
-            },
-          };
-        })
-        .filter((utxo: any) => utxo !== null) as UTxO[];
-    } else {
-      parseHttpError(data);
-    }
-    return [];
+        }
+        return {
+          input: {
+            txHash: utxo.transaction_id,
+            outputIndex: utxo.output_index,
+          },
+          output: {
+            address: utxo.address,
+            amount: this.kupoValueToMeshValue(utxo.value),
+          },
+        };
+      })
+      .filter((utxo: any) => utxo !== null) as UTxO[];
   }
   /**
    * Derives a de-duplicated list of transactions for an address from Kupo matches.
@@ -83,15 +81,11 @@ export class KupoProvider implements IFetcher {
     _options?: IFetcherOptions,
   ): Promise<TransactionInfo[]> {
     // No ?unspent filter — include both spent and unspent UTxOs to cover full tx history.
-    const { status, data } = await this.get(address);
-    if (status !== 200) {
-      parseHttpError(data);
-      return [];
-    }
+    const matches = await this.matches(address);
 
     // De-duplicate by transaction_id using a Map to keep first occurrence metadata.
     const seen = new Map<string, TransactionInfo>();
-    for (const match of data as any[]) {
+    for (const match of matches) {
       const txHash: string = match.transaction_id;
       if (!seen.has(txHash)) {
         seen.set(txHash, <TransactionInfo>{
@@ -124,14 +118,10 @@ export class KupoProvider implements IFetcher {
     const assetName = asset.slice(56); // may be empty
     const pattern = assetName ? `${policyId}.${assetName}` : `${policyId}.*`;
 
-    const { status, data } = await this.get(`${pattern}?unspent`);
-    if (status !== 200) {
-      parseHttpError(data);
-      return [];
-    }
+    const matches = await this.matches(`${pattern}?unspent`);
 
     const aggregated = new Map<string, bigint>();
-    for (const match of data as any[]) {
+    for (const match of matches) {
       const addr: string = match.address;
       const assets: Record<string, number> = match.value?.assets ?? {};
       // Kupo asset key format: "{policyId}.{assetName}"
@@ -158,7 +148,7 @@ export class KupoProvider implements IFetcher {
    * Use a companion HTTP provider (Koios, Blockfrost, etc.) to fetch asset metadata.
    */
   fetchAssetMetadata(_asset: string): Promise<AssetMetadata> {
-    throw new Error(
+    throw unsupported(
       "fetchAssetMetadata is not supported by KupoProvider: Kupo indexes UTxOs and does not expose asset metadata. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -168,7 +158,7 @@ export class KupoProvider implements IFetcher {
    * Use a companion HTTP provider (Koios, Blockfrost, etc.) to fetch block information.
    */
   fetchBlockInfo(_hash: string): Promise<BlockInfo> {
-    throw new Error(
+    throw unsupported(
       "fetchBlockInfo is not supported by KupoProvider: Kupo only indexes UTxOs and does not expose block metadata. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -186,15 +176,11 @@ export class KupoProvider implements IFetcher {
     policyId: string,
     _cursor?: number | string,
   ): Promise<{ assets: Asset[]; next?: string | number | null }> {
-    const { status, data } = await this.get(`${policyId}.*?unspent`);
-    if (status !== 200) {
-      parseHttpError(data);
-      return { assets: [], next: null };
-    }
+    const matches = await this.matches(`${policyId}.*?unspent`);
 
     // Aggregate quantities by asset unit across all UTxOs.
     const aggregated = new Map<string, bigint>();
-    for (const match of data as any[]) {
+    for (const match of matches) {
       const assets: Record<string, number> = match.value?.assets ?? {};
       for (const [kupoKey, amount] of Object.entries(assets)) {
         // Kupo key: "{policyId}.{assetName}" — convert to unit format (no dot).
@@ -217,7 +203,7 @@ export class KupoProvider implements IFetcher {
    * Blockfrost, etc.) to fetch protocol parameters.
    */
   fetchProtocolParameters(_epoch?: number): Promise<Protocol> {
-    throw new Error(
+    throw unsupported(
       "fetchProtocolParameters is not supported by KupoProvider: Kupo only indexes UTxOs. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -228,7 +214,7 @@ export class KupoProvider implements IFetcher {
    * Use a companion HTTP provider (Koios, Blockfrost, etc.) to fetch cost models.
    */
   fetchCostModels(_epoch?: number): Promise<number[][]> {
-    throw new Error(
+    throw unsupported(
       "fetchCostModels is not supported by KupoProvider: Kupo only indexes UTxOs. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -240,31 +226,26 @@ export class KupoProvider implements IFetcher {
    * Use a companion HTTP provider (Koios, Blockfrost, etc.) to fetch transaction info.
    */
   fetchTxInfo(_hash: string): Promise<TransactionInfo> {
-    throw new Error(
+    throw unsupported(
       "fetchTxInfo is not supported by KupoProvider: Kupo only indexes UTxOs and does not store transaction-level metadata. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
   async fetchUTxOs(hash: string, index?: number): Promise<UTxO[]> {
-    const { status, data } = await this.get(
+    const matches = await this.matches(
       index === undefined ? `*@${hash}` : `${index}@${hash}`,
     );
-    if (status === 200) {
-      return data.map((utxo: any) => {
-        return {
-          input: {
-            txHash: utxo.transaction_id,
-            outputIndex: utxo.output_index,
-          },
-          output: {
-            address: utxo.address,
-            amount: this.kupoValueToMeshValue(utxo.value),
-          },
-        };
-      }) as UTxO[];
-    } else {
-      parseHttpError(data);
-    }
-    return [];
+    return matches.map((utxo: any) => {
+      return {
+        input: {
+          txHash: utxo.transaction_id,
+          outputIndex: utxo.output_index,
+        },
+        output: {
+          address: utxo.address,
+          amount: this.kupoValueToMeshValue(utxo.value),
+        },
+      };
+    }) as UTxO[];
   }
   /**
    * Not available via Kupo.
@@ -275,16 +256,22 @@ export class KupoProvider implements IFetcher {
     _txHash: string,
     _certIndex: number,
   ): Promise<GovernanceProposalInfo> {
-    throw new Error(
+    throw unsupported(
       "fetchGovernanceProposal is not supported by KupoProvider: Kupo only indexes UTxOs. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
-  get(pattern: string): Promise<any> {
+  async get(pattern: string): Promise<any> {
     try {
-      return this._axiosInstance.get(`matches/${pattern}`);
+      return await this._axiosInstance.get(`matches/${pattern}`);
     } catch (error) {
-      throw new Error(`Failed to fetch data from Kupo: ${error}`);
+      throw parseHttpError(error);
     }
+  }
+
+  private async matches(pattern: string): Promise<any[]> {
+    const { status, data } = await this.get(pattern);
+    if (status !== 200 || !Array.isArray(data)) throw parseHttpError(data);
+    return data;
   }
 
   private kupoValueToMeshValue(value: any): any {

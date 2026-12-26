@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from "axios";
+import { AxiosInstance } from "axios";
 
 import {
   AccountInfo,
@@ -18,7 +18,8 @@ import {
   NativeScript,
   PlutusScript,
   Protocol,
-  RedeemerTagType,
+  ProviderError,
+  ScriptEvaluationError,
   SUPPORTED_HANDLES,
   toBytes,
   TransactionInfo,
@@ -32,18 +33,28 @@ import {
 
 import { utxosToAssets } from "./common/utxos-to-assets";
 import { OfflineFetcher } from "./offline/offline-fetcher";
-import { BlockfrostAsset, BlockfrostUTxO } from "./types";
+import { BlockfrostAsset, BlockfrostUTxO, ProviderOptions } from "./types";
 import {
+  createClient,
+  fetchPage,
+  fetchPart,
   getAdditionalUtxos,
+  notFound,
+  optionsIn,
   parseAssetUnit,
+  parseEvaluationError,
   parseHttpError,
-  throwIfNoHttpResponse,
+  SUBMIT_KINDS,
+  toRedeemerTag,
+  unsupported,
 } from "./utils";
 
 export type BlockfrostCachingOptions = {
   enableCaching?: boolean;
   offlineFetcher?: OfflineFetcher;
 };
+
+export type BlockfrostOptions = BlockfrostCachingOptions & ProviderOptions;
 
 export type BlockfrostSupportedNetworks = "mainnet" | "preview" | "preprod";
 
@@ -58,6 +69,9 @@ export type BlockfrostSupportedNetworks = "mainnet" | "preview" | "preprod";
  *
  * // With caching enabled
  * const providerWithCache = new BlockfrostProvider('<Your-API-Key>', 0, { enableCaching: true });
+ *
+ * // With another timeout for each request than the default of 30 seconds
+ * const providerWithTimeout = new BlockfrostProvider('<Your-API-Key>', 0, { timeoutMs: 5_000 });
  * ```
  */
 export class BlockfrostProvider
@@ -72,50 +86,46 @@ export class BlockfrostProvider
   /**
    * If you are using a privately hosted Blockfrost instance, you can set the URL in the parameter.
    * @param baseUrl The base URL of the instance.
-   * @param cachingOptions Optional caching configuration
+   * @param options Optional caching and timeout
    */
-  constructor(baseUrl: string, cachingOptions?: BlockfrostCachingOptions);
+  constructor(baseUrl: string, options?: BlockfrostOptions);
 
   /**
    * If you are using [Blockfrost](https://blockfrost.io/) hosted instance, you can set the project ID in the parameter.
    * @param projectId The project ID of the instance.
    * @param version The version of the API. Default is 0.
-   * @param cachingOptions Optional caching configuration
+   * @param options Optional caching and timeout
    */
-  constructor(
-    projectId: string,
-    version?: number,
-    cachingOptions?: BlockfrostCachingOptions,
-  );
+  constructor(projectId: string, version?: number, options?: BlockfrostOptions);
 
   constructor(...args: unknown[]) {
-    let cachingOptions: BlockfrostCachingOptions | undefined;
+    const options = optionsIn<BlockfrostOptions>(args);
 
     if (
       typeof args[0] === "string" &&
       (args[0].startsWith("http") || args[0].startsWith("/"))
     ) {
-      this._axiosInstance = axios.create({ baseURL: args[0] });
+      this._axiosInstance = createClient({ baseURL: args[0] }, options);
       this._network = "mainnet";
-      cachingOptions = args[1] as BlockfrostCachingOptions | undefined;
     } else {
       const projectId = args[0] as string;
       const network = projectId.slice(0, 7);
-      this._axiosInstance = axios.create({
-        baseURL: `https://cardano-${network}.blockfrost.io/api/v${
-          args[1] ?? 0
-        }`,
-        headers: { project_id: projectId },
-      });
+      const version = typeof args[1] === "number" ? args[1] : 0;
+      this._axiosInstance = createClient(
+        {
+          baseURL: `https://cardano-${network}.blockfrost.io/api/v${version}`,
+          headers: { project_id: projectId },
+        },
+        options,
+      );
       this._network = network as BlockfrostSupportedNetworks;
-      cachingOptions = args[2] as BlockfrostCachingOptions | undefined;
     }
 
     // Initialize caching if enabled
-    if (cachingOptions?.enableCaching) {
+    if (options?.enableCaching) {
       this._enableCaching = true;
       this._offlineFetcher =
-        cachingOptions.offlineFetcher || new OfflineFetcher(this._network);
+        options.offlineFetcher || new OfflineFetcher(this._network);
     }
   }
 
@@ -151,20 +161,14 @@ export class BlockfrostProvider
         },
       );
 
-      if (status === 200 && data.result.EvaluationResult) {
-        const tagMap: { [key: string]: RedeemerTagType } = {
-          spend: "SPEND",
-          mint: "MINT",
-          certificate: "CERT",
-          withdrawal: "REWARD",
-        };
+      if (status === 200 && data?.result?.EvaluationResult) {
         const result: Omit<Action, "data">[] = [];
 
         Object.keys(data.result.EvaluationResult).forEach((key) => {
           const [tagKey, index] = key.split(":");
           const { memory, steps } = data.result.EvaluationResult[key];
           result.push({
-            tag: tagMap[tagKey!]!,
+            tag: toRedeemerTag(tagKey!),
             index: Number(index),
             budget: { mem: memory, steps },
           });
@@ -173,9 +177,27 @@ export class BlockfrostProvider
         return result;
       }
 
+      // Blockfrost leaves out the scripts whose validator failed, but not from an answer in the
+      // form of Ogmios 6. That one takes no additional UTxOs.
+      const { ScriptFailures } = data?.result?.EvaluationFailure ?? {};
+      if (
+        ScriptFailures &&
+        Object.keys(ScriptFailures).length === 0 &&
+        additionalUtxoSet.length === 0
+      ) {
+        const again = await this._axiosInstance
+          .post("utils/txs/evaluate?version=6", cbor, {
+            headers: { "Content-Type": "application/cbor" },
+          })
+          .then(({ data }) => data)
+          .catch((error) => error);
+        const named = parseEvaluationError(again, cbor);
+        if (ScriptEvaluationError.is(named)) throw named;
+      }
+
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseEvaluationError(error, cbor);
     }
   }
 
@@ -234,12 +256,12 @@ export class BlockfrostProvider
       const fetcherOptions = { ...DEFAULT_FETCHER_OPTIONS, ...option };
 
       for (let i = 1; i <= fetcherOptions.maxPage!; i++) {
-        let { data, status } = await this._axiosInstance.get(
+        const rows = await fetchPage(
+          this._axiosInstance,
           `/addresses/${address}/transactions?page=${i}&order=${fetcherOptions.order}`,
         );
-        if (status !== 200) throw parseHttpError(data);
-        if (data.length === 0) break;
-        for (const tx of data) {
+        if (rows.length === 0) break;
+        for (const tx of rows) {
           const txInfo = await this.fetchTxInfo(tx.tx_hash);
 
           const _tx = {
@@ -266,9 +288,8 @@ export class BlockfrostProvider
   }
 
   /**
-   * UTXOs of the address. An HTTP error such as 404 (address unused) is an
-   * empty set. A request that never received a response is a network failure
-   * and rejects with that failure.
+   * UTXOs of the address. An address that the chain has never seen has none;
+   * a failed request rejects.
    * @param address - The address to fetch UTXO
    * @param asset - UTXOs of a given asset​
    * @returns - Array of UTxOs
@@ -296,51 +317,42 @@ export class BlockfrostProvider
       page = 1,
       utxos: UTxO[] = [],
     ): Promise<UTxO[]> => {
-      const { data, status } = await this._axiosInstance.get(
+      const rows: BlockfrostUTxO[] = await fetchPage(
+        this._axiosInstance,
         `${url}?page=${page}`,
       );
 
-      if (status === 200 || status == 202)
-        return data.length > 0
-          ? paginateUTxOs(page + 1, [
-              ...utxos,
-              ...(await Promise.all(
-                data.map((utxo: BlockfrostUTxO) =>
-                  this.toUTxO(utxo, utxo.tx_hash),
-                ),
-              )),
-            ])
-          : utxos;
-
-      throw parseHttpError(data);
+      return rows.length > 0
+        ? paginateUTxOs(page + 1, [
+            ...utxos,
+            ...(await Promise.all(
+              rows.map((utxo) => this.toUTxO(utxo, utxo.tx_hash)),
+            )),
+          ])
+        : utxos;
     };
 
-    try {
-      const fetchedUtxos = await paginateUTxOs();
+    const fetchedUtxos = await paginateUTxOs();
 
-      // Cache the fetched UTXOs if caching is enabled
-      if (
-        this._enableCaching &&
-        this._offlineFetcher &&
-        fetchedUtxos.length > 0
-      ) {
-        try {
-          this._offlineFetcher.addUTxOs(fetchedUtxos);
-        } catch (error) {
-          // Log error but don't fail the request
-          console.warn("Failed to cache UTXOs:", error);
-        }
+    // Cache the fetched UTXOs if caching is enabled
+    if (
+      this._enableCaching &&
+      this._offlineFetcher &&
+      fetchedUtxos.length > 0
+    ) {
+      try {
+        this._offlineFetcher.addUTxOs(fetchedUtxos);
+      } catch (error) {
+        // Log error but don't fail the request
+        console.warn("Failed to cache UTXOs:", error);
       }
-
-      return fetchedUtxos;
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
     }
+
+    return fetchedUtxos;
   }
 
   /**
-   * Fetches the asset addresses for a given asset.
+   * Fetches the asset addresses for a given asset. A failed request rejects.
    * @param asset - The asset to fetch addresses for
    */
   async fetchAssetAddresses(
@@ -351,24 +363,17 @@ export class BlockfrostProvider
       addresses: T[] = [],
     ): Promise<T[]> => {
       const { policyId, assetName } = parseAssetUnit(asset);
-      const { data, status } = await this._axiosInstance.get(
+      const rows = await fetchPage(
+        this._axiosInstance,
         `assets/${policyId}${assetName}/addresses?page=${page}`,
       );
 
-      if (status === 200 || status == 202)
-        return data.length > 0
-          ? paginateAddresses(page + 1, [...addresses, ...data])
-          : addresses;
-
-      throw parseHttpError(data);
+      return rows.length > 0
+        ? paginateAddresses(page + 1, [...addresses, ...rows])
+        : addresses;
     };
 
-    try {
-      return await paginateAddresses<{ address: string; quantity: string }>();
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
-    }
+    return paginateAddresses<{ address: string; quantity: string }>();
   }
 
   /**
@@ -467,7 +472,7 @@ export class BlockfrostProvider
   }
 
   /**
-   * Fetches the list of assets for a given policy ID.
+   * Fetches the list of assets for a given policy ID. A failed request rejects.
    * @param policyId The policy ID to fetch assets for
    * @param cursor The cursor for pagination
    * @returns The list of assets and the next cursor
@@ -476,30 +481,23 @@ export class BlockfrostProvider
     policyId: string,
     cursor = 1,
   ): Promise<{ assets: Asset[]; next: string | number | null }> {
-    try {
-      const { data, status } = await this._axiosInstance.get(
-        `assets/policy/${policyId}?page=${cursor}`,
-      );
+    const rows: BlockfrostAsset[] = await fetchPage(
+      this._axiosInstance,
+      `assets/policy/${policyId}?page=${cursor}`,
+    );
 
-      if (status === 200 || status == 202)
-        return {
-          assets: data.map((asset: BlockfrostAsset) => ({
-            unit: asset.asset,
-            quantity: asset.quantity,
-          })),
-          next: data.length === 100 ? cursor + 1 : null,
-        };
-
-      throw parseHttpError(data);
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return { assets: [], next: null };
-    }
+    return {
+      assets: rows.map((asset) => ({
+        unit: asset.asset,
+        quantity: asset.quantity,
+      })),
+      next: rows.length === 100 ? Number(cursor) + 1 : null,
+    };
   }
 
   async fetchHandle(handle: string): Promise<AssetMetadata> {
     if (this._network !== "mainnet") {
-      throw new Error(
+      throw unsupported(
         "Does not support fetching addresses by handle on non-mainnet networks.",
       );
     }
@@ -516,7 +514,7 @@ export class BlockfrostProvider
 
   async fetchHandleAddress(handle: string): Promise<string> {
     if (this._network !== "mainnet") {
-      throw new Error(
+      throw unsupported(
         "Does not support fetching addresses by handle on non-mainnet networks.",
       );
     }
@@ -526,7 +524,10 @@ export class BlockfrostProvider
         `assets/${SUPPORTED_HANDLES[1]}${assetName}/addresses`,
       );
 
-      if (status === 200 || status == 202) return data[0].address;
+      if (status === 200 || status == 202) {
+        if (data.length === 0) throw notFound(`Handle ${handle}`);
+        return data[0].address;
+      }
 
       throw parseHttpError(data);
     } catch (error) {
@@ -535,36 +536,13 @@ export class BlockfrostProvider
   }
 
   async fetchCostModels(epoch?: number): Promise<number[][]> {
-    if (epoch) {
-      try {
-        const { data, status } = await this._axiosInstance.get(
-          `/epochs/${epoch}/parameters`,
-        );
-
-        if (status === 200) {
-          return [
-            data.cost_models_raw.PlutusV1,
-            data.cost_models_raw.PlutusV2,
-            data.cost_models_raw.PlutusV3,
-          ];
-        }
-      } catch (error) {
-        throw parseHttpError(error);
-      }
-    } else {
-      const { data, status } = await this._axiosInstance.get(
-        `/epochs/latest/parameters`,
-      );
-
-      if (status === 200) {
-        return [
-          data.cost_models_raw.PlutusV1,
-          data.cost_models_raw.PlutusV2,
-          data.cost_models_raw.PlutusV3,
-        ];
-      }
+    const { cost_models_raw: models } = await this.get(
+      `/epochs/${epoch || "latest"}/parameters`,
+    );
+    if (!models) {
+      throw new Error("Cost models are not available from Blockfrost API.");
     }
-    throw new Error("Cost models are not available from Blockfrost API.");
+    return [models.PlutusV1, models.PlutusV2, models.PlutusV3];
   }
 
   /**
@@ -620,10 +598,10 @@ export class BlockfrostProvider
         `txs/${hash}`,
       );
       if (status === 200 || status == 202) {
-        const { data, status } = await this._axiosInstance.get(
+        const data = await fetchPart(
+          this._axiosInstance,
           `/txs/${txData.hash}/utxos`,
         );
-        if (status !== 200) throw parseHttpError(data);
         return <TransactionInfo>{
           block: txData.block,
           blockHeight: txData.block_height ?? undefined,
@@ -705,11 +683,13 @@ export class BlockfrostProvider
           droppedEpoch: data.dropped_epoch,
           expiredEpoch: data.expired_epoch,
           expiration: data.expiration,
-          metadata: (
-            await this._axiosInstance.get(
-              `governance/proposals/${txHash}/${certIndex}/metadata`,
-            )
-          ).data,
+          metadata: await this.get(
+            `governance/proposals/${txHash}/${certIndex}/metadata`,
+          ).catch((error) => {
+            // The proposal is there, it only has no metadata
+            if (ProviderError.is(error) && error.kind === "notFound") return;
+            throw error;
+          }),
         };
       throw parseHttpError(data);
     } catch (error) {
@@ -824,7 +804,7 @@ export class BlockfrostProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseHttpError(error, SUBMIT_KINDS);
     }
   }
 
@@ -832,27 +812,23 @@ export class BlockfrostProvider
     scriptHash: string,
   ): Promise<string | undefined> => {
     if (scriptHash) {
-      const { data, status } = await this._axiosInstance.get(
+      const { type } = await fetchPart(
+        this._axiosInstance,
         `scripts/${scriptHash}`,
       );
-
-      if (status === 200 || status == 202) {
-        let script;
-        if (data.type.startsWith("plutus")) {
-          const plutusScript = await this.fetchPlutusScriptCBOR(scriptHash);
-          const normalized = normalizePlutusScript(plutusScript, "DoubleCBOR");
-          script = <PlutusScript>{
-            version: data.type.replace("plutus", ""),
-            code: normalized,
-          };
-        } else {
-          script = await this.fetchNativeScriptJSON(scriptHash);
-        }
-
-        return toScriptRef(script).toCbor().toString();
+      let script;
+      if (type.startsWith("plutus")) {
+        const plutusScript = await this.fetchPlutusScriptCBOR(scriptHash);
+        const normalized = normalizePlutusScript(plutusScript, "DoubleCBOR");
+        script = <PlutusScript>{
+          version: type.replace("plutus", ""),
+          code: normalized,
+        };
+      } else {
+        script = await this.fetchNativeScriptJSON(scriptHash);
       }
 
-      throw parseHttpError(data);
+      return toScriptRef(script).toCbor().toString();
     }
 
     return undefined;
@@ -879,25 +855,15 @@ export class BlockfrostProvider
   });
 
   private async fetchPlutusScriptCBOR(scriptHash: string): Promise<string> {
-    const { data, status } = await this._axiosInstance.get(
-      `scripts/${scriptHash}/cbor`,
-    );
-
-    if (status === 200 || status == 202) return data.cbor;
-
-    throw parseHttpError(data);
+    const url = `scripts/${scriptHash}/cbor`;
+    return (await fetchPart(this._axiosInstance, url)).cbor;
   }
 
   private async fetchNativeScriptJSON(
     scriptHash: string,
   ): Promise<NativeScript> {
-    const { data, status } = await this._axiosInstance.get(
-      `scripts/${scriptHash}/json`,
-    );
-
-    if (status === 200 || status == 202) return data.json;
-
-    throw parseHttpError(data);
+    const url = `scripts/${scriptHash}/json`;
+    return (await fetchPart(this._axiosInstance, url)).json;
   }
 
   /**

@@ -1,8 +1,12 @@
+import { ProviderError } from "@meshsdk/common";
+
 import {
   EsploraBitcoinClient,
   type BlockstreamNetwork,
 } from "./bitcoin-esplora";
 import { IBitcoinProvider } from "./types/bitcoin";
+import { ProviderOptions } from "./types/provider-options";
+import { statusKind, withTimeout } from "./utils";
 
 const TOKEN_URL =
   "https://login.blockstream.com/realms/blockstream-public/protocol/openid-connect/token";
@@ -14,7 +18,7 @@ const ENTERPRISE_BASE_URLS: Record<BlockstreamNetwork, string> = {
 
 const TOKEN_REFRESH_SKEW_MS = 60_000;
 
-export interface BlockstreamEnterpriseBitcoinConfig {
+export interface BlockstreamEnterpriseBitcoinConfig extends ProviderOptions {
   /** `client_id` from a Blockstream Explorer API key. */
   clientId: string;
   /** `client_secret` from a Blockstream Explorer API key. */
@@ -57,8 +61,10 @@ export class BlockstreamEnterpriseBitcoinProvider
     clientId,
     clientSecret,
     network,
+    timeoutMs,
   }: BlockstreamEnterpriseBitcoinConfig) {
     super({
+      timeoutMs,
       name: "BlockstreamEnterpriseBitcoinProvider",
       baseUrl: ENTERPRISE_BASE_URLS[network],
       getHeaders: () => this.authorizationHeaders(),
@@ -87,7 +93,11 @@ export class BlockstreamEnterpriseBitcoinProvider
     }
 
     if (!this.tokenRequest) {
-      this.tokenRequest = this.fetchAccessToken().finally(() => {
+      this.tokenRequest = withTimeout(
+        "[BlockstreamEnterpriseBitcoinProvider] token request failed",
+        this.timeoutMs,
+        (signal) => this.fetchAccessToken(signal),
+      ).finally(() => {
         this.tokenRequest = undefined;
       });
     }
@@ -95,7 +105,7 @@ export class BlockstreamEnterpriseBitcoinProvider
     return this.tokenRequest;
   }
 
-  private async fetchAccessToken(): Promise<string> {
+  private async fetchAccessToken(signal: AbortSignal): Promise<string> {
     const body = new URLSearchParams({
       client_id: this.clientId,
       client_secret: this.clientSecret,
@@ -107,19 +117,27 @@ export class BlockstreamEnterpriseBitcoinProvider
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
+      signal,
     });
 
     if (!res.ok) {
+      const { status, statusText } = res;
       const details = await res.text();
-      throw new Error(
-        `[BlockstreamEnterpriseBitcoinProvider] token request failed: ${res.status} ${res.statusText} ${details}`,
+      throw new ProviderError(
+        `[BlockstreamEnterpriseBitcoinProvider] token request failed: ${status} ${statusText} ${details}`,
+        // A 400 is about the credentials too: there is nothing else in this request
+        {
+          kind: statusKind(status, undefined, { 400: "unauthorized" }),
+          status,
+        },
       );
     }
 
     const data = (await res.json()) as TokenResponse;
     if (!data.access_token) {
-      throw new Error(
+      throw new ProviderError(
         "[BlockstreamEnterpriseBitcoinProvider] token response missing access_token",
+        { kind: "invalidRequest" },
       );
     }
 

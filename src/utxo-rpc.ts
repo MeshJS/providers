@@ -32,6 +32,24 @@ import {
 } from "@meshsdk/core-cst";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
+import { ProviderOptions } from "./types/provider-options";
+import { scriptFailed, timeoutOf, unsupported, withTimeout } from "./utils";
+
+/** The same client of the SDK, whose requests end with the signal: the SDK itself takes none */
+const withSignal = <Client extends { inner: object }>(
+  client: Client,
+  signal: AbortSignal,
+): Client =>
+  Object.create(client, {
+    inner: {
+      value: Object.fromEntries(
+        Object.entries(client.inner).map(([name, send]) => [
+          name,
+          (request: unknown) => send(request, { signal }),
+        ]),
+      ),
+    },
+  });
 
 /**
  * A UTxO RPC Provider for [MeshJS](https://meshjs.dev/) Transaction Builder Library.
@@ -127,19 +145,24 @@ export class U5CProvider
   // Clients for querying and submitting transactions on the Cardano blockchain.
   private queryClient: CardanoQueryClient;
   private submitClient: CardanoSubmitClient;
+  private readonly timeoutMs: number;
 
   /**
    * Constructor initializes the query and submit clients with provided URL and optional headers.
    * @param url - The base URL for interacting with Cardano nodes.
    * @param headers - Optional HTTP headers for API requests.
+   * @param timeoutMs - Optional timeout of a request.
    */
   constructor({
     url,
     headers,
+    timeoutMs,
   }: {
     url: string;
     headers?: Record<string, string>;
-  }) {
+  } & ProviderOptions) {
+    this.timeoutMs = timeoutOf({ timeoutMs });
+
     this.queryClient = new CardanoQueryClient({
       uri: url,
       headers,
@@ -176,7 +199,12 @@ export class U5CProvider
     }, limit * 5000);
 
     // Start listening for confirmations and clear timeout on completion.
-    onConfirmed().finally(() => clearTimeout(timeoutId));
+    onConfirmed()
+      // Nobody else could catch this error, and it would end the process
+      .catch((error) =>
+        console.log(`Transaction confirmation failed: ${error}`),
+      )
+      .finally(() => clearTimeout(timeoutId));
   }
 
   /**
@@ -190,8 +218,16 @@ export class U5CProvider
   ): Promise<Omit<Action, "data">[]> {
     // TODO: additionalUtxos/additionalTxs dep on utxoprc implementation
 
-    const report = await this.submitClient.evalTx(hexToBytes(tx));
-    const evalResult = report.report[0]!.chain.value?.redeemers!;
+    const report = await this.call("evalTx", this.submitClient, (client) =>
+      client.evalTx(hexToBytes(tx)),
+    );
+    const evaluation = report.report[0]!.chain.value!;
+    const { errors, traces, redeemers: evalResult } = evaluation;
+    if (errors.length > 0) {
+      const message = errors.map(({ msg }) => msg).join("; ");
+      const logs = traces.map(({ msg }) => msg);
+      throw scriptFailed({ message, logs }, tx, evaluation);
+    }
 
     const tagMap: { [key: number]: RedeemerTagType } = {
       // 0: "UNSPECIFIED",   // REDEEMER_PURPOSE_UNSPECIFIED
@@ -226,7 +262,9 @@ export class U5CProvider
    */
   async submitTx(tx: string): Promise<string> {
     const cbor = toBytes(tx);
-    const hash = await this.submitClient.submitTx(cbor);
+    const hash = await this.call("submitTx", this.submitClient, (client) =>
+      client.submitTx(cbor),
+    );
     return bytesToHex(new Uint8Array(hash).buffer as ArrayBuffer);
   }
 
@@ -236,7 +274,7 @@ export class U5CProvider
    * Use a companion HTTP provider (Koios, Blockfrost, etc.) to fetch account info.
    */
   fetchAccountInfo(_address: string): Promise<AccountInfo> {
-    throw new Error(
+    throw unsupported(
       "fetchAccountInfo is not supported by U5CProvider: the utxo-rpc gRPC protocol does not expose stake account data. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -257,8 +295,10 @@ export class U5CProvider
   async fetchAddressUTxOs(address: string, asset?: string): Promise<UTxO[]> {
     const addressBytes = hexToBytes(Address.fromBech32(address).toBytes());
 
-    const utxoSearchResult = await this.queryClient.searchUtxosByAddress(
-      new Uint8Array(addressBytes),
+    const utxoSearchResult = await this.call(
+      "searchUtxos",
+      this.queryClient,
+      (client) => client.searchUtxosByAddress(new Uint8Array(addressBytes)),
     );
 
     return utxoSearchResult
@@ -291,7 +331,7 @@ export class U5CProvider
     _address: string,
     _option: IFetcherOptions = DEFAULT_FETCHER_OPTIONS,
   ): Promise<TransactionInfo[]> {
-    throw new Error(
+    throw unsupported(
       "fetchAddressTxs is not supported by U5CProvider: the utxo-rpc gRPC protocol has no transaction-history endpoint. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -304,7 +344,7 @@ export class U5CProvider
   fetchAssetAddresses(
     _asset: string,
   ): Promise<{ address: string; quantity: string }[]> {
-    throw new Error(
+    throw unsupported(
       "fetchAssetAddresses is not supported by U5CProvider: the utxo-rpc gRPC protocol has no asset-to-holder query. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -315,7 +355,7 @@ export class U5CProvider
    * Use a companion HTTP provider (Koios, Blockfrost, etc.) to fetch asset metadata.
    */
   fetchAssetMetadata(_asset: string): Promise<AssetMetadata> {
-    throw new Error(
+    throw unsupported(
       "fetchAssetMetadata is not supported by U5CProvider: the utxo-rpc gRPC protocol does not expose asset metadata. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -326,7 +366,7 @@ export class U5CProvider
    * Use a companion HTTP provider (Koios, Blockfrost, etc.) to fetch block information.
    */
   fetchBlockInfo(_hash: string): Promise<BlockInfo> {
-    throw new Error(
+    throw unsupported(
       "fetchBlockInfo is not supported by U5CProvider: the utxo-rpc gRPC protocol does not expose block metadata. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -340,7 +380,7 @@ export class U5CProvider
     _policyId: string,
     _cursor?: number | string,
   ): Promise<{ assets: Asset[]; next?: string | number | null }> {
-    throw new Error(
+    throw unsupported(
       "fetchCollectionAssets is not supported by U5CProvider: the utxo-rpc gRPC protocol has no policy-scoped asset query. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -351,7 +391,7 @@ export class U5CProvider
    * dedicated API for this in utxo-rpc. Use a companion HTTP provider.
    */
   fetchHandle(_handle: string): Promise<object> {
-    throw new Error(
+    throw unsupported(
       "fetchHandle is not supported by U5CProvider: the utxo-rpc gRPC protocol has no ADA Handle registry endpoint. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -362,7 +402,7 @@ export class U5CProvider
    * dedicated API for this in utxo-rpc. Use a companion HTTP provider.
    */
   fetchHandleAddress(_handle: string): Promise<string> {
-    throw new Error(
+    throw unsupported(
       "fetchHandleAddress is not supported by U5CProvider: the utxo-rpc gRPC protocol has no ADA Handle registry endpoint. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -373,7 +413,11 @@ export class U5CProvider
    * Fetches protocol parameters
    */
   async fetchProtocolParameters(epoch = Number.NaN): Promise<Protocol> {
-    const rpcPParams = await this.queryClient.readParams();
+    const rpcPParams = await this.call(
+      "readParams",
+      this.queryClient,
+      (client) => client.readParams(),
+    );
     if (rpcPParams === undefined || rpcPParams === null) {
       throw new Error(`Error fetching protocol parameters`);
     }
@@ -387,7 +431,7 @@ export class U5CProvider
    * Use a companion HTTP provider (Koios, Blockfrost, etc.) to fetch cost models.
    */
   async fetchCostModels(_epoch?: number): Promise<number[][]> {
-    throw new Error(
+    throw unsupported(
       "fetchCostModels is not supported by U5CProvider: the utxo-rpc PParams response does not include Plutus cost models. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -399,7 +443,7 @@ export class U5CProvider
    * Use a companion HTTP provider (Koios, Blockfrost, etc.) to fetch transaction info.
    */
   fetchTxInfo(_hash: string): Promise<TransactionInfo> {
-    throw new Error(
+    throw unsupported(
       "fetchTxInfo is not supported by U5CProvider: the utxo-rpc gRPC protocol has no transaction-info endpoint. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -417,9 +461,11 @@ export class U5CProvider
 
     // Fetch specific UTxO if index is given
     if (index !== undefined) {
-      const [utxo] = await this.queryClient.readUtxosByOutputRef([
-        { txHash: txHashBytes, outputIndex: index },
-      ]);
+      const [utxo] = await this.call("readUtxos", this.queryClient, (client) =>
+        client.readUtxosByOutputRef([
+          { txHash: txHashBytes, outputIndex: index },
+        ]),
+      );
       return utxo
         ? [this._rpcUtxoToMeshUtxo(utxo.txoRef, utxo.parsedValued!)]
         : [];
@@ -436,7 +482,9 @@ export class U5CProvider
         outputIndex: outputIndex + i,
       }));
 
-      const utxos = await this.queryClient.readUtxosByOutputRef(batch);
+      const utxos = await this.call("readUtxos", this.queryClient, (client) =>
+        client.readUtxosByOutputRef(batch),
+      );
       const meshUtxos = utxos.map((u) =>
         this._rpcUtxoToMeshUtxo(u.txoRef, u.parsedValued!),
       );
@@ -458,7 +506,7 @@ export class U5CProvider
     _txHash: string,
     _certIndex: number,
   ): Promise<GovernanceProposalInfo> {
-    throw new Error(
+    throw unsupported(
       "fetchGovernanceProposal is not supported by U5CProvider: the utxo-rpc gRPC protocol has no governance proposal endpoint. Use a companion HTTP provider such as Koios or Blockfrost.",
     );
   }
@@ -468,7 +516,7 @@ export class U5CProvider
    * This provider uses gRPC — there is no generic HTTP pass-through endpoint.
    */
   get(_url: string): Promise<any> {
-    throw new Error(
+    throw unsupported(
       "get() is not supported by U5CProvider: this provider communicates over gRPC, not HTTP.",
     );
   }
@@ -500,6 +548,17 @@ export class U5CProvider
     );
 
     return Promise.race([onConfirmed, onTimeout]);
+  }
+
+  /** Sends a request with a client of the SDK, and ends it after the timeout */
+  private call<T, Client extends { inner: object }>(
+    method: string,
+    client: Client,
+    request: (client: Client) => Promise<T>,
+  ): Promise<T> {
+    return withTimeout(`U5CProvider ${method}`, this.timeoutMs, (signal) =>
+      request(withSignal(client, signal)),
+    );
   }
 
   /**
