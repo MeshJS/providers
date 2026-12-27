@@ -47,6 +47,29 @@ import {
 import { parseAssetUnit } from "./utils/parse-asset-unit";
 
 /**
+ * Whether an output is there: Yaci Store lists the outputs that a transaction with a failed
+ * script did not make, and those spent long ago that it has pruned, without an amount.
+ */
+const isStored = ({ amount }: Pick<YaciUTxO, "amount">): boolean => !!amount;
+
+/**
+ * Whether the scripts of a transaction passed, undefined when the answer does not tell it. Yaci
+ * Store has a field `invalid` and never sets it. When a script fails, the ledger makes none of
+ * the outputs and takes the whole collateral for the fee; without collateral no script ran.
+ */
+const scriptsPassed = (
+  transaction: YaciTransactionOutcome,
+): boolean | undefined => {
+  const { collateral_inputs: collateral, outputs } = transaction;
+  if (typeof transaction.valid_contract === "boolean")
+    return transaction.valid_contract;
+  if (transaction.invalid) return false;
+  if (!collateral || !outputs) return undefined;
+  if (collateral.length === 0 || outputs.some(isStored)) return true;
+  return transaction.fees === transaction.total_collateral ? false : undefined;
+};
+
+/**
  * Yaci DevKit is a development tool designed for rapid and efficient Cardano blockchain development. It allows developers to create and destroy custom Cardano devnets in seconds, providing fast feedback loops and simplifying the iteration process.
  *
  * Get started:
@@ -165,6 +188,24 @@ export class YaciProvider
       scriptHash: bfUTxO.reference_script_hash,
     },
   });
+
+  /**
+   * The hash of a transaction's block, of which Yaci Store tells the height only. Undefined when
+   * the store does not give the block, or has another one at this height after a fork.
+   */
+  private async fetchBlockHash(
+    height: number | undefined,
+    slot: number,
+  ): Promise<string | undefined> {
+    if (height === undefined) return undefined;
+    try {
+      const { data } = await this._axiosInstance.get(`blocks/${height}`);
+      return data.slot === slot ? data.hash : undefined;
+    } catch {
+      // The transaction itself was found
+      return undefined;
+    }
+  }
 
   /** Whether the newest certificate of a stake address is a registration */
   private async hasRegistration(rewardAddress: string): Promise<boolean> {
@@ -298,22 +339,17 @@ export class YaciProvider
   async fetchAssetAddresses(
     asset: string,
   ): Promise<{ address: string; quantity: string }[]> {
-    const paginateAddresses = async <T>(
-      page = 1,
-      addresses: T[] = [],
-    ): Promise<T[]> => {
-      const { policyId, assetName } = parseAssetUnit(asset);
+    const { policyId, assetName } = parseAssetUnit(asset);
+    const holders: { address: string; quantity: string }[] = [];
+    // The pages of this list are counted from 0, unlike those of the others
+    for (let page = 0; ; page++) {
       const rows = await fetchPage(
         this._axiosInstance,
-        `assets/${policyId}${assetName}/addresses?page=${page}`,
+        `assets/${policyId}${assetName}/addresses?page=${page}&count=100`,
       );
-
-      return rows.length > 0
-        ? paginateAddresses(page + 1, [...addresses, ...rows])
-        : addresses;
-    };
-
-    return paginateAddresses<{ address: string; quantity: string }>();
+      holders.push(...rows);
+      if (rows.length < 100) return holders;
+    }
   }
 
   /**
@@ -492,7 +528,8 @@ export class YaciProvider
   }
 
   /**
-   * Fetches the transaction information for a given transaction hash.
+   * Fetches the transaction information for a given transaction hash. Yaci Store does not tell
+   * its `index`, `size` and `deposit`.
    * @param hash The transaction hash to fetch
    * @returns The transaction information
    */
@@ -501,19 +538,22 @@ export class YaciProvider
       const { data, status } = await this._axiosInstance.get(`txs/${hash}`);
 
       if (status === 200) {
+        const blockHeight = data.block_height ?? undefined;
         const transaction = <TransactionInfo>{
-          block: data.block,
-          blockHeight: data.block_height ?? undefined,
+          block:
+            data.block ?? (await this.fetchBlockHash(blockHeight, data.slot)),
+          blockHeight,
           deposit: data.deposit,
-          fees: data.fees,
+          fees: data.fees?.toString(),
           hash: data.hash,
           index: data.index,
-          invalidAfter: data.invalid_hereafter ?? "",
-          invalidBefore: data.invalid_before ?? "",
+          // A bound that the transaction does not have is 0
+          invalidAfter: `${data.invalid_hereafter ?? (data.ttl || "")}`,
+          invalidBefore: `${data.invalid_before ?? (data.validity_interval_start || "")}`,
           slot: data.slot.toString(),
           size: data.size,
         };
-        const validContract = data.valid_contract;
+        const validContract = scriptsPassed(data);
         return {
           ...transaction,
           ...(typeof validContract === "boolean" && { validContract }),
@@ -538,7 +578,14 @@ export class YaciProvider
         `txs/${hash}/utxos`,
       );
       if (status === 200) {
-        const bfOutputs = data.outputs as YaciUTxO[];
+        const listed = data.outputs as YaciUTxO[];
+        const bfOutputs = listed.filter(isStored);
+        if (listed.length > 0 && bfOutputs.length === 0) {
+          throw new ProviderError(
+            `Yaci Store does not have the outputs of transaction ${hash}: its script failed, or they were spent and pruned`,
+            { kind: "notFound" },
+          );
+        }
         const outputsPromises: Promise<UTxO>[] = [];
         bfOutputs.forEach((output) => {
           outputsPromises.push(this.toUTxO(output, hash));
@@ -816,4 +863,14 @@ type YaciUTxO = {
   collateral?: boolean;
   reference_script_hash?: string;
   script_ref?: string;
+};
+
+/** The part of the answer of `txs/{hash}` that tells whether the scripts passed */
+type YaciTransactionOutcome = {
+  valid_contract?: boolean;
+  invalid?: boolean;
+  collateral_inputs?: unknown[];
+  outputs?: Pick<YaciUTxO, "amount">[];
+  fees?: number;
+  total_collateral?: number | null;
 };

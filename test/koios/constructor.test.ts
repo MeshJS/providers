@@ -28,6 +28,10 @@ describe("KoiosProvider constructor", () => {
     expect(authHeader(provider)).toBeUndefined();
   });
 
+  it("ignores an empty token for a network", () => {
+    expect(authHeader(new KoiosProvider("preview", ""))).toBeUndefined();
+  });
+
   it("keeps the network-name form unchanged", () => {
     expect(
       authHeader(new KoiosProvider("preview", undefined as unknown as string)),
