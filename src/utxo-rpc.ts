@@ -32,7 +32,7 @@ import {
 } from "@meshsdk/core-cst";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
-import { unsupported } from "./utils";
+import { scriptFailed, unsupported } from "./utils";
 
 /**
  * A UTxO RPC Provider for [MeshJS](https://meshjs.dev/) Transaction Builder Library.
@@ -197,7 +197,13 @@ export class U5CProvider
     // TODO: additionalUtxos/additionalTxs dep on utxoprc implementation
 
     const report = await this.submitClient.evalTx(hexToBytes(tx));
-    const evalResult = report.report[0]!.chain.value?.redeemers!;
+    const evaluation = report.report[0]!.chain.value!;
+    const { errors, traces, redeemers: evalResult } = evaluation;
+    if (errors.length > 0) {
+      const message = errors.map(({ msg }) => msg).join("; ");
+      const logs = traces.map(({ msg }) => msg);
+      throw scriptFailed({ message, logs }, tx, evaluation);
+    }
 
     const tagMap: { [key: number]: RedeemerTagType } = {
       // 0: "UNSPECIFIED",   // REDEEMER_PURPOSE_UNSPECIFIED

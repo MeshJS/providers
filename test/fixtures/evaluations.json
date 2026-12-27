@@ -1,0 +1,838 @@
+{
+  "transactions": {
+    "every purpose succeeds": "84aa00d90102818258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4000181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc821a002a6a3ba1581cc8a8cbf75af247441883a58ec9612766888b7bb1df422c1869dccba9a14001021a00035c8504d901028183078201581cc8a8cbf75af247441883a58ec9612766888b7bb1df422c1869dccba91a001e848005a1581df0c8a8cbf75af247441883a58ec9612766888b7bb1df422c1869dccba90009a1581cc8a8cbf75af247441883a58ec9612766888b7bb1df422c1869dccba9a140010b5820629005c0f8c93678e08d27d80aeca02b407151e6bee2744a057fba593049babf0dd90102818258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b40410825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1b0000000ba06f4094111a00050ac8a205a482000082d87980821a000186a01a02faf08082010082d87980821a000186a01a02faf08082020082d87980821a000186a01a02faf08082030082d87980821a000186a01a02faf08007d90102815251010100253357389201046f6b2031001499f5f6",
+    "every purpose succeeds (own evaluator)": "84aa00d90102818258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4000181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc821a002a6a3ba1581cc8a8cbf75af247441883a58ec9612766888b7bb1df422c1869dccba9a14001021a00035c8504d901028183078201581cc8a8cbf75af247441883a58ec9612766888b7bb1df422c1869dccba91a001e848005a1581df0c8a8cbf75af247441883a58ec9612766888b7bb1df422c1869dccba90009a1581cc8a8cbf75af247441883a58ec9612766888b7bb1df422c1869dccba9a140010b5820629005c0f8c93678e08d27d80aeca02b407151e6bee2744a057fba593049babf0dd9010281825820f808cb51126334db72be6be4ff61b9efd73981b3ae744706ab227b662397bfff0110825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1b0000000ba00b2920111a00050ac8a205a482000082d87980821a000186a01a02faf08082010082d87980821a000186a01a02faf08082020082d87980821a000186a01a02faf08082030082d87980821a000186a01a02faf08007d90102815251010100253357389201046f6b2031001499f5f6",
+    "one of two spends fails": "84a700d90102828258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4008258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4010181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1a00959781021a0002feff0b5820e9a11180adf439d14b26362a21285883daa99f115efa6271a41ac9fb19d6bf480dd90102818258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b40410825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1b0000000ba06fccdd111a00047e7fa205a282000082d87980821a000186a01a02faf08082000182d87980821a000186a01a02faf08007d90102825251010100253357389201046f6b2031001499581c581a0101002533573892010d6e6f7420746865206f776e6572001601f5f6",
+    "one of two spends fails (own evaluator)": "84a700d90102828258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4008258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4010181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1a00959781021a0002feff0b5820e9a11180adf439d14b26362a21285883daa99f115efa6271a41ac9fb19d6bf480dd9010281825820f808cb51126334db72be6be4ff61b9efd73981b3ae744706ab227b662397bfff0110825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1b0000000ba00bb569111a00047e7fa205a282000082d87980821a000186a01a02faf08082000182d87980821a000186a01a02faf08007d90102825251010100253357389201046f6b2031001499581c581a0101002533573892010d6e6f7420746865206f776e6572001601f5f6",
+    "every purpose fails": "84aa00d90102828258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4018258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4020181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc821a00768030a1581c78d84548b26402ef7f5c4620eb2e71371bf971d2f5425dc99df7a19ba14001021a000391d004d901028183078201581c78d84548b26402ef7f5c4620eb2e71371bf971d2f5425dc99df7a19b1a001e848005a1581df078d84548b26402ef7f5c4620eb2e71371bf971d2f5425dc99df7a19b0009a1581c78d84548b26402ef7f5c4620eb2e71371bf971d2f5425dc99df7a19ba140010b58202de184446a2b8bd44c9ea3231dbe5dfbcc6fc7f0c7ae01e02ed22f9859587e070dd90102818258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b40410825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1b0000000ba06ef0a4111a00055ab8a205a582000082d87980821a000186a01a02faf08082000182d87980821a000186a01a02faf08082010082d87980821a000186a01a02faf08082020082d87980821a000186a01a02faf08082030082d87980821a000186a01a02faf08007d9010282581c581a0101002533573892010d6e6f7420746865206f776e6572001601581e581c0101002533573892010f646561646c696e6520706173736564001601f5f6",
+    "every purpose fails (own evaluator)": "84aa00d90102828258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4018258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4020181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc821a00768030a1581c78d84548b26402ef7f5c4620eb2e71371bf971d2f5425dc99df7a19ba14001021a000391d004d901028183078201581c78d84548b26402ef7f5c4620eb2e71371bf971d2f5425dc99df7a19b1a001e848005a1581df078d84548b26402ef7f5c4620eb2e71371bf971d2f5425dc99df7a19b0009a1581c78d84548b26402ef7f5c4620eb2e71371bf971d2f5425dc99df7a19ba140010b58202de184446a2b8bd44c9ea3231dbe5dfbcc6fc7f0c7ae01e02ed22f9859587e070dd9010281825820f808cb51126334db72be6be4ff61b9efd73981b3ae744706ab227b662397bfff0110825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1b0000000ba00ad930111a00055ab8a205a582000082d87980821a000186a01a02faf08082000182d87980821a000186a01a02faf08082010082d87980821a000186a01a02faf08082020082d87980821a000186a01a02faf08082030082d87980821a000186a01a02faf08007d9010282581c581a0101002533573892010d6e6f7420746865206f776e6572001601581e581c0101002533573892010f646561646c696e6520706173736564001601f5f6",
+    "a script runs out of its budget": "84a700d90102818258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4030181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1a00498000021a0002cb400b58202ab4fa20ade059e3cde847e45d5e74934c7f4c398620efa092dfc225f24c76110dd90102818258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b40410825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1b0000000ba0701a7c111a000430e0a205a182000082d87980821a000186a01a02faf08007d90102814e4d01010023230010012300100101f5f6",
+    "an input does not exist": "84a700d90102818258200000000000000000000000000000000000000000000000000000000000000000000181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1a00497d6c021a0002cdd40b58202ab4fa20ade059e3cde847e45d5e74934c7f4c398620efa092dfc225f24c76110dd90102818258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b40410825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1b0000000ba070169e111a000434bea205a182000082d87980821a000186a01a02faf08007d9010281581c581a0101002533573892010d6e6f7420746865206f776e6572001601f5f6",
+    "an input does not exist (own evaluator)": "84a700d90102818258200000000000000000000000000000000000000000000000000000000000000000000181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1a00497d6c021a0002cdd40b58202ab4fa20ade059e3cde847e45d5e74934c7f4c398620efa092dfc225f24c76110dd9010281825820f808cb51126334db72be6be4ff61b9efd73981b3ae744706ab227b662397bfff0110825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1b0000000ba00bff2a111a000434bea205a182000082d87980821a000186a01a02faf08007d9010281581c581a0101002533573892010d6e6f7420746865206f776e6572001601f5f6",
+    "the only script fails": "84a700d90102818258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4010181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1a00497d6c021a0002cdd40b58202ab4fa20ade059e3cde847e45d5e74934c7f4c398620efa092dfc225f24c76110dd9010281825820f808cb51126334db72be6be4ff61b9efd73981b3ae744706ab227b662397bfff0110825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc1b0000000ba00bff2a111a000434bea205a182000082d87980821a000186a01a02faf08007d9010281581c581a0101002533573892010d6e6f7420746865206f776e6572001601f5f6",
+    "the validity ends beyond the horizon": "84a900d90102818258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4000181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc821a00494535a1581cc8a8cbf75af247441883a58ec9612766888b7bb1df422c1869dccba9a14001021a0003060b031aee6b280009a1581cc8a8cbf75af247441883a58ec9612766888b7bb1df422c1869dccba9a140010b5820a766e4db7afb4fba1d1e94335ce933220e2f30b7dfc96f351373084be41311990dd9010281825820a8604acbff521bdba86994a4047ac978e28cadd9ea80f6ce363ed928a6912a640010825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc821b0000000b9fd81f5fa1581cbbfc32eed3b5e2f9e6668a67b6c2680ad0ec230245081ccabd2e19d0a142616211111a00048911a205a282000082d87980821a000186a01a02faf08082010082d87980821a000186a01a02faf08007d90102815251010100253357389201046f6b2031001499f5f6",
+    "a V1 script beside an inline datum": "84a800d90102818258201d52e31ad7d29a8e9d4bc1c19a8236646936080684b9ecaaffc32679b86fb5b4000181825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc821a004942f9a1581c789824bb4bcdc53d96c9114a9aec50149eb0ec7198d292c172556ec1a14001021a0003084709a1581c789824bb4bcdc53d96c9114a9aec50149eb0ec7198d292c172556ec1a140010b5820d37e289818723c37758db7df7960d34a0c9919abe5c4037b79a4f26a0f38cf800dd9010281825820a8604acbff521bdba86994a4047ac978e28cadd9ea80f6ce363ed928a6912a640010825839003cd6a0c64f4fb93c6f46895bf1daa06a776e50d070dd3870a7483f6e9f3ce4eb2c352579dfd45a2b5fe6b9819ed086703ef8506a7964c6fc821b0000000b9fd81c05a1581cbbfc32eed3b5e2f9e6668a67b6c2680ad0ec230245081ccabd2e19d0a142616211111a00048c6ba303d9010281474601000022498105a282000082d87980821a000186a01a02faf08082010082d87980821a000186a01a02faf08007d90102815251010100253357389201046f6b2031001499f5f6"
+  },
+  "yaciWithOgmios": {
+    "every purpose succeeds": {
+      "status": 200,
+      "body": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationResult": {
+            "spend:0": {
+              "memory": 1232,
+              "steps": 235598
+            },
+            "mint:0": {
+              "memory": 1232,
+              "steps": 235598
+            },
+            "publish:0": {
+              "memory": 1232,
+              "steps": 235598
+            },
+            "withdraw:0": {
+              "memory": 1232,
+              "steps": 235598
+            }
+          }
+        }
+      }
+    },
+    "one of two spends fails": {
+      "status": 400,
+      "body": {
+        "status_code": 400,
+        "error": "Bad Request",
+        "message": "{\n  \"type\" : \"jsonwsp/response\",\n  \"version\" : \"1.0\",\n  \"servicename\" : \"ogmios\",\n  \"methodname\" : \"EvaluateTx\",\n  \"result\" : {\n    \"EvaluationFailure\" : {\n      \"code\" : 3010,\n      \"message\" : \"Some scripts of the transactions terminated with error(s).\",\n      \"data\" : [ {\n        \"validator\" : {\n          \"index\" : 1,\n          \"purpose\" : \"spend\"\n        },\n        \"error\" : {\n          \"code\" : 3012,\n          \"message\" : \"Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.\",\n          \"data\" : {\n            \"validationError\" : \"An error has occurred:\\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\\nCaused by: (error)\",\n            \"traces\" : [ \"not the owner\" ]\n          }\n        }\n      } ]\n    }\n  }\n}"
+      }
+    },
+    "every purpose fails": {
+      "status": 400,
+      "body": {
+        "status_code": 400,
+        "error": "Bad Request",
+        "message": "{\n  \"type\" : \"jsonwsp/response\",\n  \"version\" : \"1.0\",\n  \"servicename\" : \"ogmios\",\n  \"methodname\" : \"EvaluateTx\",\n  \"result\" : {\n    \"EvaluationFailure\" : {\n      \"code\" : 3010,\n      \"message\" : \"Some scripts of the transactions terminated with error(s).\",\n      \"data\" : [ {\n        \"validator\" : {\n          \"index\" : 0,\n          \"purpose\" : \"spend\"\n        },\n        \"error\" : {\n          \"code\" : 3012,\n          \"message\" : \"Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.\",\n          \"data\" : {\n            \"validationError\" : \"An error has occurred:\\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\\nCaused by: (error)\",\n            \"traces\" : [ \"not the owner\" ]\n          }\n        }\n      }, {\n        \"validator\" : {\n          \"index\" : 1,\n          \"purpose\" : \"spend\"\n        },\n        \"error\" : {\n          \"code\" : 3012,\n          \"message\" : \"Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.\",\n          \"data\" : {\n            \"validationError\" : \"An error has occurred:\\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\\nCaused by: (error)\",\n            \"traces\" : [ \"deadline passed\" ]\n          }\n        }\n      }, {\n        \"validator\" : {\n          \"index\" : 0,\n          \"purpose\" : \"mint\"\n        },\n        \"error\" : {\n          \"code\" : 3012,\n          \"message\" : \"Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.\",\n          \"data\" : {\n            \"validationError\" : \"An error has occurred:\\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\\nCaused by: (error)\",\n            \"traces\" : [ \"not the owner\" ]\n          }\n        }\n      }, {\n        \"validator\" : {\n          \"index\" : 0,\n          \"purpose\" : \"publish\"\n        },\n        \"error\" : {\n          \"code\" : 3012,\n          \"message\" : \"Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.\",\n          \"data\" : {\n            \"validationError\" : \"An error has occurred:\\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\\nCaused by: (error)\",\n            \"traces\" : [ \"not the owner\" ]\n          }\n        }\n      }, {\n        \"validator\" : {\n          \"index\" : 0,\n          \"purpose\" : \"withdraw\"\n        },\n        \"error\" : {\n          \"code\" : 3012,\n          \"message\" : \"Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.\",\n          \"data\" : {\n            \"validationError\" : \"An error has occurred:\\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\\nCaused by: (error)\",\n            \"traces\" : [ \"not the owner\" ]\n          }\n        }\n      } ]\n    }\n  }\n}"
+      }
+    },
+    "a script runs out of its budget": {
+      "status": 400,
+      "body": {
+        "status_code": 400,
+        "error": "Bad Request",
+        "message": "{\n  \"type\" : \"jsonwsp/response\",\n  \"version\" : \"1.0\",\n  \"servicename\" : \"ogmios\",\n  \"methodname\" : \"EvaluateTx\",\n  \"result\" : {\n    \"EvaluationFailure\" : {\n      \"code\" : 3010,\n      \"message\" : \"Some scripts of the transactions terminated with error(s).\",\n      \"data\" : [ {\n        \"validator\" : {\n          \"index\" : 0,\n          \"purpose\" : \"spend\"\n        },\n        \"error\" : {\n          \"code\" : 3012,\n          \"message\" : \"Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.\",\n          \"data\" : {\n            \"validationError\" : \"An error has occurred:\\nThe machine terminated part way through evaluation due to overspending the budget.\\nThe budget when the machine terminated was:\\n({cpu: 7359999900\\n| mem: -100})\\nNegative numbers indicate the overspent budget; note that this only indicates the budget that was needed for the next step, not to run the program to completion.\",\n            \"traces\" : [ ]\n          }\n        }\n      } ]\n    }\n  }\n}"
+      }
+    },
+    "an input does not exist": {
+      "status": 400,
+      "body": {
+        "status_code": 400,
+        "error": "Bad Request",
+        "message": "{\n  \"type\" : \"jsonwsp/response\",\n  \"version\" : \"1.0\",\n  \"servicename\" : \"ogmios\",\n  \"methodname\" : \"EvaluateTx\",\n  \"result\" : {\n    \"EvaluationFailure\" : {\n      \"code\" : 3010,\n      \"message\" : \"Some scripts of the transactions terminated with error(s).\",\n      \"data\" : [ {\n        \"validator\" : {\n          \"index\" : 0,\n          \"purpose\" : \"spend\"\n        },\n        \"error\" : {\n          \"code\" : 3110,\n          \"message\" : \"Extraneous (non-required) redeemers found in the transaction. There are some redeemers that aren't pointing to any script. This could be because you've left some orphan redeemer behind, because they are pointing at the wrong thing or because you forgot to include their associated validator. Either way, the field 'data.extraneousRedeemers' lists the different orphan redeemer pointers.\",\n          \"data\" : {\n            \"extraneousRedeemers\" : [ {\n              \"index\" : 0,\n              \"purpose\" : \"spend\"\n            } ]\n          }\n        }\n      } ]\n    }\n  }\n}"
+      }
+    },
+    "the only script fails": {
+      "status": 400,
+      "body": {
+        "status_code": 400,
+        "error": "Bad Request",
+        "message": "{\n  \"type\" : \"jsonwsp/response\",\n  \"version\" : \"1.0\",\n  \"servicename\" : \"ogmios\",\n  \"methodname\" : \"EvaluateTx\",\n  \"result\" : {\n    \"EvaluationFailure\" : {\n      \"code\" : 3010,\n      \"message\" : \"Some scripts of the transactions terminated with error(s).\",\n      \"data\" : [ {\n        \"validator\" : {\n          \"index\" : 0,\n          \"purpose\" : \"spend\"\n        },\n        \"error\" : {\n          \"code\" : 3012,\n          \"message\" : \"Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.\",\n          \"data\" : {\n            \"validationError\" : \"An error has occurred:\\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\\nCaused by: (error)\",\n            \"traces\" : [ \"not the owner\" ]\n          }\n        }\n      } ]\n    }\n  }\n}"
+      }
+    },
+    "the validity ends beyond the horizon": {
+      "status": 400,
+      "body": {
+        "status_code": 400,
+        "error": "Bad Request",
+        "message": "{\"type\": \"jsonwsp/response\", \"version\": \"1.0\", \"servicename\": \"ogmios\", \"methodname\": \"EvaluateTx\", \"result\": {\"EvaluationFailure\": {\"code\": 3010, \"message\": \"Some scripts of the transactions terminated with error(s).\", \"data\": [{\"validator\": {\"index\": 0, \"purpose\": \"spend\"}, \"error\": {\"code\": 3004, \"message\": \"Unable to create the evaluation context from the given transaction.\", \"data\": {\"reason\": \"Uncomputable slot arithmetic; transaction's validity bounds go beyond the foreseeable end of the current era: PastHorizon {pastHorizonCallStack = [(\\\"runQuery\\\",SrcLoc {srcLocPackage = \\\"ouroboros-consen…\"}}}, {\"validator\": {\"index\": 0, \"purpose\": \"mint\"}, \"error\": {\"code\": 3004, \"message\": \"Unable to create the evaluation context from the given transaction.\", \"data\": {\"reason\": \"Uncomputable slot arithmetic; transaction's validity bounds go beyond the foreseeable end of the current era: PastHorizon {pastHorizonCallStack = [(\\\"runQuery\\\",SrcLoc {srcLocPackage = \\\"ouroboros-consen…\"}}}]}}}"
+      }
+    },
+    "a V1 script beside an inline datum": {
+      "status": 400,
+      "body": {
+        "status_code": 400,
+        "error": "Bad Request",
+        "message": "{\"type\": \"jsonwsp/response\", \"version\": \"1.0\", \"servicename\": \"ogmios\", \"methodname\": \"EvaluateTx\", \"result\": {\"EvaluationFailure\": {\"code\": 3010, \"message\": \"Some scripts of the transactions terminated with error(s).\", \"data\": [{\"validator\": {\"index\": 0, \"purpose\": \"mint\"}, \"error\": {\"code\": 3004, \"message\": \"Unable to create the evaluation context from the given transaction.\", \"data\": {\"reason\": \"Inline datums not supported in plutus:v1. Use plutus:v2 or higher.\"}}}]}}}"
+      }
+    }
+  },
+  "yaciWithItsOwnEvaluator": {
+    "every purpose succeeds": {
+      "status": 200,
+      "body": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationResult": {
+            "spend:0": {
+              "memory": 1232,
+              "steps": 235598
+            },
+            "mint:0": {
+              "memory": 1232,
+              "steps": 235598
+            },
+            "publish:0": {
+              "memory": 1232,
+              "steps": 235598
+            },
+            "withdraw:0": {
+              "memory": 1232,
+              "steps": 235598
+            }
+          }
+        }
+      }
+    },
+    "one of two spends fails": {
+      "status": 400,
+      "body": {
+        "status_code": 400,
+        "error": "Bad Request",
+        "message": "{\n  \"type\" : \"jsonwsp/response\",\n  \"version\" : \"1.0\",\n  \"servicename\" : \"ogmios\",\n  \"methodname\" : \"EvaluateTx\",\n  \"result\" : {\n    \"EvaluationFailure\" : {\n      \"message\" : \"Error evaluated\\nat :1:0 - 1:0\\nspent budget: { mem: 0.001132, cpu: 0.219598 }\\nlogs: not the owner\"\n    }\n  }\n}"
+      }
+    },
+    "every purpose fails": {
+      "status": 400,
+      "body": {
+        "status_code": 400,
+        "error": "Bad Request",
+        "message": "{\n  \"type\" : \"jsonwsp/response\",\n  \"version\" : \"1.0\",\n  \"servicename\" : \"ogmios\",\n  \"methodname\" : \"EvaluateTx\",\n  \"result\" : {\n    \"EvaluationFailure\" : {\n      \"message\" : \"Error evaluated\\nat :1:0 - 1:0\\nspent budget: { mem: 0.001132, cpu: 0.219598 }\\nlogs: not the owner\"\n    }\n  }\n}"
+      }
+    },
+    "an input does not exist": {
+      "status": 500,
+      "body": {
+        "status_code": 500,
+        "error": "Internal Server Error",
+        "message": "Error evaluating transaction"
+      }
+    },
+    "the only script fails": {
+      "status": 400,
+      "body": {
+        "status_code": 400,
+        "error": "Bad Request",
+        "message": "{\n  \"type\" : \"jsonwsp/response\",\n  \"version\" : \"1.0\",\n  \"servicename\" : \"ogmios\",\n  \"methodname\" : \"EvaluateTx\",\n  \"result\" : {\n    \"EvaluationFailure\" : {\n      \"message\" : \"Error evaluated\\nat :1:0 - 1:0\\nspent budget: { mem: 0.001132, cpu: 0.219598 }\\nlogs: not the owner\"\n    }\n  }\n}"
+      }
+    }
+  },
+  "ogmios": {
+    "every purpose succeeds": {
+      "jsonrpc": "2.0",
+      "method": "evaluateTransaction",
+      "result": [
+        {
+          "validator": {
+            "index": 0,
+            "purpose": "spend"
+          },
+          "budget": {
+            "memory": 1232,
+            "cpu": 235598
+          }
+        },
+        {
+          "validator": {
+            "index": 0,
+            "purpose": "mint"
+          },
+          "budget": {
+            "memory": 1232,
+            "cpu": 235598
+          }
+        },
+        {
+          "validator": {
+            "index": 0,
+            "purpose": "publish"
+          },
+          "budget": {
+            "memory": 1232,
+            "cpu": 235598
+          }
+        },
+        {
+          "validator": {
+            "index": 0,
+            "purpose": "withdraw"
+          },
+          "budget": {
+            "memory": 1232,
+            "cpu": 235598
+          }
+        }
+      ],
+      "id": 1
+    },
+    "one of two spends fails": {
+      "jsonrpc": "2.0",
+      "method": "evaluateTransaction",
+      "error": {
+        "code": 3010,
+        "message": "Some scripts of the transactions terminated with error(s).",
+        "data": [
+          {
+            "validator": {
+              "index": 1,
+              "purpose": "spend"
+            },
+            "error": {
+              "code": 3012,
+              "message": "Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.",
+              "data": {
+                "validationError": "An error has occurred:\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\nCaused by: (error)",
+                "traces": ["not the owner"]
+              }
+            }
+          }
+        ]
+      },
+      "id": 1
+    },
+    "every purpose fails": {
+      "jsonrpc": "2.0",
+      "method": "evaluateTransaction",
+      "error": {
+        "code": 3010,
+        "message": "Some scripts of the transactions terminated with error(s).",
+        "data": [
+          {
+            "validator": {
+              "index": 0,
+              "purpose": "spend"
+            },
+            "error": {
+              "code": 3012,
+              "message": "Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.",
+              "data": {
+                "validationError": "An error has occurred:\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\nCaused by: (error)",
+                "traces": ["not the owner"]
+              }
+            }
+          },
+          {
+            "validator": {
+              "index": 1,
+              "purpose": "spend"
+            },
+            "error": {
+              "code": 3012,
+              "message": "Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.",
+              "data": {
+                "validationError": "An error has occurred:\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\nCaused by: (error)",
+                "traces": ["deadline passed"]
+              }
+            }
+          },
+          {
+            "validator": {
+              "index": 0,
+              "purpose": "mint"
+            },
+            "error": {
+              "code": 3012,
+              "message": "Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.",
+              "data": {
+                "validationError": "An error has occurred:\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\nCaused by: (error)",
+                "traces": ["not the owner"]
+              }
+            }
+          },
+          {
+            "validator": {
+              "index": 0,
+              "purpose": "publish"
+            },
+            "error": {
+              "code": 3012,
+              "message": "Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.",
+              "data": {
+                "validationError": "An error has occurred:\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\nCaused by: (error)",
+                "traces": ["not the owner"]
+              }
+            }
+          },
+          {
+            "validator": {
+              "index": 0,
+              "purpose": "withdraw"
+            },
+            "error": {
+              "code": 3012,
+              "message": "Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.",
+              "data": {
+                "validationError": "An error has occurred:\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\nCaused by: (error)",
+                "traces": ["not the owner"]
+              }
+            }
+          }
+        ]
+      },
+      "id": 1
+    },
+    "a script runs out of its budget": {
+      "jsonrpc": "2.0",
+      "method": "evaluateTransaction",
+      "error": {
+        "code": 3010,
+        "message": "Some scripts of the transactions terminated with error(s).",
+        "data": [
+          {
+            "validator": {
+              "index": 0,
+              "purpose": "spend"
+            },
+            "error": {
+              "code": 3012,
+              "message": "Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.",
+              "data": {
+                "validationError": "An error has occurred:\nThe machine terminated part way through evaluation due to overspending the budget.\nThe budget when the machine terminated was:\n({cpu: 7359999900\n| mem: -100})\nNegative numbers indicate the overspent budget; note that this only indicates the budget that was needed for the next step, not to run the program to completion.",
+                "traces": []
+              }
+            }
+          }
+        ]
+      },
+      "id": 1
+    },
+    "an input does not exist": {
+      "jsonrpc": "2.0",
+      "method": "evaluateTransaction",
+      "error": {
+        "code": 3010,
+        "message": "Some scripts of the transactions terminated with error(s).",
+        "data": [
+          {
+            "validator": {
+              "index": 0,
+              "purpose": "spend"
+            },
+            "error": {
+              "code": 3110,
+              "message": "Extraneous (non-required) redeemers found in the transaction. There are some redeemers that aren't pointing to any script. This could be because you've left some orphan redeemer behind, because they are pointing at the wrong thing or because you forgot to include their associated validator. Either way, the field 'data.extraneousRedeemers' lists the different orphan redeemer pointers.",
+              "data": {
+                "extraneousRedeemers": [
+                  {
+                    "index": 0,
+                    "purpose": "spend"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "id": 1
+    },
+    "the only script fails": {
+      "jsonrpc": "2.0",
+      "method": "evaluateTransaction",
+      "error": {
+        "code": 3010,
+        "message": "Some scripts of the transactions terminated with error(s).",
+        "data": [
+          {
+            "validator": {
+              "index": 0,
+              "purpose": "spend"
+            },
+            "error": {
+              "code": 3012,
+              "message": "Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.",
+              "data": {
+                "validationError": "An error has occurred:\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\nCaused by: (error)",
+                "traces": ["not the owner"]
+              }
+            }
+          }
+        ]
+      },
+      "id": 1
+    },
+    "the validity ends beyond the horizon": {
+      "jsonrpc": "2.0",
+      "method": "evaluateTransaction",
+      "error": {
+        "code": 3010,
+        "message": "Some scripts of the transactions terminated with error(s).",
+        "data": [
+          {
+            "validator": {
+              "index": 0,
+              "purpose": "spend"
+            },
+            "error": {
+              "code": 3004,
+              "message": "Unable to create the evaluation context from the given transaction.",
+              "data": {
+                "reason": "Uncomputable slot arithmetic; transaction's validity bounds go beyond the foreseeable end of the current era: PastHorizon {pastHorizonCallStack = [(\"runQuery\",SrcLoc {srcLocPackage = \"ouroboros-consen…"
+              }
+            }
+          },
+          {
+            "validator": {
+              "index": 0,
+              "purpose": "mint"
+            },
+            "error": {
+              "code": 3004,
+              "message": "Unable to create the evaluation context from the given transaction.",
+              "data": {
+                "reason": "Uncomputable slot arithmetic; transaction's validity bounds go beyond the foreseeable end of the current era: PastHorizon {pastHorizonCallStack = [(\"runQuery\",SrcLoc {srcLocPackage = \"ouroboros-consen…"
+              }
+            }
+          }
+        ]
+      },
+      "id": 1
+    },
+    "a V1 script beside an inline datum": {
+      "jsonrpc": "2.0",
+      "method": "evaluateTransaction",
+      "error": {
+        "code": 3010,
+        "message": "Some scripts of the transactions terminated with error(s).",
+        "data": [
+          {
+            "validator": {
+              "index": 0,
+              "purpose": "mint"
+            },
+            "error": {
+              "code": 3004,
+              "message": "Unable to create the evaluation context from the given transaction.",
+              "data": {
+                "reason": "Inline datums not supported in plutus:v1. Use plutus:v2 or higher."
+              }
+            }
+          }
+        ]
+      },
+      "id": 1
+    }
+  },
+  "blockfrost": {
+    "spend_success": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationResult": {
+            "spend:0": {
+              "memory": 1765011,
+              "steps": 384793937
+            }
+          }
+        },
+        "reflection": {
+          "id": "581448d2-2514-4d18-8c36-5d1b1632a2d3"
+        }
+      }
+    },
+    "spend_missing_input_context": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationFailure": {
+            "ScriptFailures": {
+              "spend:0": {
+                "CannotCreateEvaluationContext": {
+                  "reason": "Unknown transaction input (missing from UTxO set): ec6eb047f74e5412c116a819cdd43f1c27a29f2871241453019637b850461b43#0"
+                }
+              }
+            }
+          }
+        },
+        "reflection": {
+          "id": "05ed9773-a649-4886-b460-13c49ebc3af7"
+        }
+      },
+      "v6": {
+        "jsonrpc": "2.0",
+        "method": "evaluateTransaction",
+        "error": {
+          "code": 3010,
+          "message": "Some scripts of the transactions terminated with error(s).",
+          "data": [
+            {
+              "validator": {
+                "index": 0,
+                "purpose": "spend"
+              },
+              "error": {
+                "code": 3004,
+                "message": "Unable to create the evaluation context from the given transaction.",
+                "data": {
+                  "reason": "Unknown transaction input (missing from UTxO set): ec6eb047f74e5412c116a819cdd43f1c27a29f2871241453019637b850461b43#0"
+                }
+              }
+            }
+          ]
+        },
+        "id": "4e10f81f-ce56-472d-b1e1-95105c8f25ae"
+      }
+    },
+    "spend_unknown_input_extraneous": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationFailure": {
+            "ScriptFailures": {
+              "spend:0": {
+                "extraRedeemers": ["spend:0"]
+              }
+            }
+          }
+        },
+        "reflection": {
+          "id": "bcca548c-20e8-41f2-a3e8-3241290aa8ea"
+        }
+      }
+    },
+    "withdraw_key_extraneous": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationFailure": {
+            "ScriptFailures": {
+              "withdraw:0": {
+                "extraRedeemers": ["withdraw:0"]
+              }
+            }
+          }
+        },
+        "reflection": {
+          "id": "5ebf6370-8eb0-49f4-8c28-3ebced0cdf43"
+        }
+      }
+    },
+    "withdraw_script_missing": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationFailure": {
+            "ScriptFailures": {
+              "withdraw:0": {
+                "missingRequiredScripts": {
+                  "missing": ["withdrawal:0"]
+                }
+              }
+            }
+          }
+        },
+        "reflection": {
+          "id": "0ec4c251-4e3b-4378-bd45-5744f81246fd"
+        }
+      }
+    },
+    "publish_key_extraneous": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationFailure": {
+            "ScriptFailures": {
+              "publish:0": {
+                "extraRedeemers": ["publish:0"]
+              }
+            }
+          }
+        },
+        "reflection": {
+          "id": "7627e67d-d9c0-44ed-bda1-e16362cbe1d6"
+        }
+      }
+    },
+    "publish_script_missing": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationFailure": {
+            "ScriptFailures": {
+              "publish:0": {
+                "missingRequiredScripts": {
+                  "missing": ["certificate:0"]
+                }
+              }
+            }
+          }
+        },
+        "reflection": {
+          "id": "ae736f32-de41-4f46-b775-6f3c2a2c5c36"
+        }
+      }
+    },
+    "mint_success": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationResult": {
+            "mint:0": {
+              "memory": 585506,
+              "steps": 147083646
+            }
+          }
+        },
+        "reflection": {
+          "id": "a11ffd94-2906-4720-a5db-12d3ff4967b5"
+        }
+      }
+    },
+    "multi_purpose_success": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationResult": {
+            "spend:0": {
+              "memory": 8994,
+              "steps": 3193105
+            },
+            "mint:0": {
+              "memory": 713992,
+              "steps": 180490034
+            }
+          }
+        },
+        "reflection": {
+          "id": "7cbb1c11-6be5-4d61-9890-daadf5c6f603"
+        }
+      }
+    },
+    "no_script": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationResult": {}
+        },
+        "reflection": {
+          "id": "e7f0eb76-2be6-4e77-bd96-22bfd16042a3"
+        }
+      }
+    },
+    "incompatible_era": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationFailure": {
+            "IncompatibleEra": "Mary"
+          }
+        },
+        "reflection": {
+          "id": "b41ba6a8-00d2-468e-af98-58a8f5a67eb5"
+        }
+      },
+      "v6": {
+        "jsonrpc": "2.0",
+        "method": "evaluateTransaction",
+        "error": {
+          "code": 3000,
+          "message": "Trying to evaluate a transaction from an old era (prior to Alonzo).",
+          "data": {
+            "incompatibleEra": "mary"
+          }
+        },
+        "id": "19f8c386-e485-4caf-9965-c25cbf1a9b47"
+      }
+    },
+    "deserialisation_fault": {
+      "v5": {
+        "type": "jsonwsp/fault",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "fault": {
+          "code": "client",
+          "string": "Invalid request: Deserialisation failure while decoding serialised transaction. CBOR failed with error: DeserialiseFailure 0 \"expected tag\"."
+        },
+        "reflection": {
+          "id": "ccbcfe3d-e21d-4c1f-85a1-0c95df052c9c"
+        }
+      },
+      "v6": {
+        "jsonrpc": "2.0",
+        "method": "evaluateTransaction",
+        "error": {
+          "code": -32602,
+          "message": "Invalid transaction; It looks like the given transaction wasn't well-formed. Note that I try to decode the transaction in every possible era and it was malformed in ALL eras. Yet, I can't pinpoint the exact issue for I do not know in which era / format you intended the transaction to be. The 'data' field, therefore, contains errors for each era.",
+          "data": {
+            "babbage": "invalid or incomplete value of type 'Transaction': Size mismatch when decoding Object / Array. Expected 0, but found 4.",
+            "conway": "invalid or incomplete value of type 'Transaction': Size mismatch when decoding Object / Array. Expected 0, but found 4.",
+            "alonzo": "invalid or incomplete value of type 'Transaction': Size mismatch when decoding Object / Array. Expected 0, but found 4.",
+            "mary": "invalid or incomplete value of type 'Transaction': Size mismatch when decoding Object / Array. Expected 0, but found 3.",
+            "allegra": "invalid or incomplete value of type 'Transaction': Size mismatch when decoding Object / Array. Expected 0, but found 3.",
+            "shelley": "invalid or incomplete value of type 'Transaction': Size mismatch when decoding Object / Array. Expected 0, but found 3."
+          }
+        },
+        "id": "84fb420a-643a-4b70-af83-25fa7ef6ae22"
+      }
+    },
+    "odd_length_hex_fault": {
+      "v5": {
+        "type": "jsonwsp/fault",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "fault": {
+          "code": "client",
+          "string": "Invalid request: failed to decode payload from base64 or base16."
+        },
+        "reflection": {
+          "id": "6fbcfd23-9abe-4950-bc7f-3533f842f06a"
+        }
+      }
+    },
+    "hello_success": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationResult": {
+            "spend:0": {
+              "memory": 15694,
+              "steps": 3776164
+            }
+          }
+        },
+        "reflection": {
+          "id": "8e933ae0-56cf-48c0-bbfa-9375356b3a77"
+        }
+      },
+      "v6": {
+        "jsonrpc": "2.0",
+        "method": "evaluateTransaction",
+        "result": [
+          {
+            "validator": {
+              "index": 0,
+              "purpose": "spend"
+            },
+            "budget": {
+              "memory": 15694,
+              "cpu": 3776164
+            }
+          }
+        ],
+        "id": "fde152da-bf39-4f52-9bb7-236158a16b96"
+      }
+    },
+    "hello_validation_failure": {
+      "v5": {
+        "type": "jsonwsp/response",
+        "version": "1.0",
+        "servicename": "ogmios",
+        "methodname": "EvaluateTx",
+        "result": {
+          "EvaluationFailure": {
+            "ScriptFailures": {}
+          }
+        },
+        "reflection": {
+          "id": "3948c752-55b1-4573-a447-b4c8e7f7471c"
+        }
+      },
+      "v6": {
+        "jsonrpc": "2.0",
+        "method": "evaluateTransaction",
+        "error": {
+          "code": 3010,
+          "message": "Some scripts of the transactions terminated with error(s).",
+          "data": [
+            {
+              "validator": {
+                "index": 0,
+                "purpose": "spend"
+              },
+              "error": {
+                "code": 3012,
+                "message": "Some of the scripts failed to evaluate to a positive outcome. The field 'data.validationError' informs about the nature of the error, and 'data.traces' lists all the execution traces collected during the script execution.",
+                "data": {
+                  "validationError": "An error has occurred:\nThe machine terminated because of an error, either from a built-in function or from an explicit use of 'error'.\nCaused by: (error)",
+                  "traces": []
+                }
+              }
+            }
+          ]
+        },
+        "id": "5c5667cf-416d-4052-b4ed-16073bd139c7"
+      }
+    }
+  }
+}

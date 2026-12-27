@@ -50,10 +50,15 @@ export const shorten = (text: string): string =>
 export const textOf = (body: unknown): string | undefined => {
   let text = body;
   if (typeof body === "object" && body !== null) {
-    const { message, error, detail, hint } = body as Record<string, any>;
-    const words = [message, error?.message, error, detail, hint].find(
-      (field) => typeof field === "string" && field,
-    );
+    const { message, error, detail, hint, fault } = body as Record<string, any>;
+    const words = [
+      message,
+      error?.message,
+      error,
+      detail,
+      hint,
+      fault?.string,
+    ].find((field) => typeof field === "string" && field);
     if (words) return words;
     text = Object.keys(body).length > 0 ? JSON.stringify(body) : undefined;
   }

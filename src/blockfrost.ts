@@ -19,7 +19,7 @@ import {
   PlutusScript,
   Protocol,
   ProviderError,
-  RedeemerTagType,
+  ScriptEvaluationError,
   SUPPORTED_HANDLES,
   toBytes,
   TransactionInfo,
@@ -40,8 +40,10 @@ import {
   getAdditionalUtxos,
   notFound,
   parseAssetUnit,
+  parseEvaluationError,
   parseHttpError,
   SUBMIT_KINDS,
+  toRedeemerTag,
   unsupported,
 } from "./utils";
 
@@ -156,20 +158,14 @@ export class BlockfrostProvider
         },
       );
 
-      if (status === 200 && data.result.EvaluationResult) {
-        const tagMap: { [key: string]: RedeemerTagType } = {
-          spend: "SPEND",
-          mint: "MINT",
-          certificate: "CERT",
-          withdrawal: "REWARD",
-        };
+      if (status === 200 && data?.result?.EvaluationResult) {
         const result: Omit<Action, "data">[] = [];
 
         Object.keys(data.result.EvaluationResult).forEach((key) => {
           const [tagKey, index] = key.split(":");
           const { memory, steps } = data.result.EvaluationResult[key];
           result.push({
-            tag: tagMap[tagKey!]!,
+            tag: toRedeemerTag(tagKey!),
             index: Number(index),
             budget: { mem: memory, steps },
           });
@@ -178,9 +174,27 @@ export class BlockfrostProvider
         return result;
       }
 
+      // Blockfrost leaves out the scripts whose validator failed, but not from an answer in the
+      // form of Ogmios 6. That one takes no additional UTxOs.
+      const { ScriptFailures } = data?.result?.EvaluationFailure ?? {};
+      if (
+        ScriptFailures &&
+        Object.keys(ScriptFailures).length === 0 &&
+        additionalUtxoSet.length === 0
+      ) {
+        const again = await this._axiosInstance
+          .post("utils/txs/evaluate?version=6", cbor, {
+            headers: { "Content-Type": "application/cbor" },
+          })
+          .then(({ data }) => data)
+          .catch((error) => error);
+        const named = parseEvaluationError(again, cbor);
+        if (ScriptEvaluationError.is(named)) throw named;
+      }
+
       throw parseHttpError(data);
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseEvaluationError(error, cbor);
     }
   }
 
