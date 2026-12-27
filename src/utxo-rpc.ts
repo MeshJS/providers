@@ -32,7 +32,24 @@ import {
 } from "@meshsdk/core-cst";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
-import { scriptFailed, unsupported } from "./utils";
+import { ProviderOptions } from "./types/provider-options";
+import { scriptFailed, timeoutOf, unsupported, withTimeout } from "./utils";
+
+/** The same client of the SDK, whose requests end with the signal: the SDK itself takes none */
+const withSignal = <Client extends { inner: object }>(
+  client: Client,
+  signal: AbortSignal,
+): Client =>
+  Object.create(client, {
+    inner: {
+      value: Object.fromEntries(
+        Object.entries(client.inner).map(([name, send]) => [
+          name,
+          (request: unknown) => send(request, { signal }),
+        ]),
+      ),
+    },
+  });
 
 /**
  * A UTxO RPC Provider for [MeshJS](https://meshjs.dev/) Transaction Builder Library.
@@ -128,19 +145,24 @@ export class U5CProvider
   // Clients for querying and submitting transactions on the Cardano blockchain.
   private queryClient: CardanoQueryClient;
   private submitClient: CardanoSubmitClient;
+  private readonly timeoutMs: number;
 
   /**
    * Constructor initializes the query and submit clients with provided URL and optional headers.
    * @param url - The base URL for interacting with Cardano nodes.
    * @param headers - Optional HTTP headers for API requests.
+   * @param timeoutMs - Optional timeout of a request.
    */
   constructor({
     url,
     headers,
+    timeoutMs,
   }: {
     url: string;
     headers?: Record<string, string>;
-  }) {
+  } & ProviderOptions) {
+    this.timeoutMs = timeoutOf({ timeoutMs });
+
     this.queryClient = new CardanoQueryClient({
       uri: url,
       headers,
@@ -196,7 +218,9 @@ export class U5CProvider
   ): Promise<Omit<Action, "data">[]> {
     // TODO: additionalUtxos/additionalTxs dep on utxoprc implementation
 
-    const report = await this.submitClient.evalTx(hexToBytes(tx));
+    const report = await this.call("evalTx", this.submitClient, (client) =>
+      client.evalTx(hexToBytes(tx)),
+    );
     const evaluation = report.report[0]!.chain.value!;
     const { errors, traces, redeemers: evalResult } = evaluation;
     if (errors.length > 0) {
@@ -238,7 +262,9 @@ export class U5CProvider
    */
   async submitTx(tx: string): Promise<string> {
     const cbor = toBytes(tx);
-    const hash = await this.submitClient.submitTx(cbor);
+    const hash = await this.call("submitTx", this.submitClient, (client) =>
+      client.submitTx(cbor),
+    );
     return bytesToHex(new Uint8Array(hash).buffer as ArrayBuffer);
   }
 
@@ -269,8 +295,10 @@ export class U5CProvider
   async fetchAddressUTxOs(address: string, asset?: string): Promise<UTxO[]> {
     const addressBytes = hexToBytes(Address.fromBech32(address).toBytes());
 
-    const utxoSearchResult = await this.queryClient.searchUtxosByAddress(
-      new Uint8Array(addressBytes),
+    const utxoSearchResult = await this.call(
+      "searchUtxos",
+      this.queryClient,
+      (client) => client.searchUtxosByAddress(new Uint8Array(addressBytes)),
     );
 
     return utxoSearchResult
@@ -385,7 +413,11 @@ export class U5CProvider
    * Fetches protocol parameters
    */
   async fetchProtocolParameters(epoch = Number.NaN): Promise<Protocol> {
-    const rpcPParams = await this.queryClient.readParams();
+    const rpcPParams = await this.call(
+      "readParams",
+      this.queryClient,
+      (client) => client.readParams(),
+    );
     if (rpcPParams === undefined || rpcPParams === null) {
       throw new Error(`Error fetching protocol parameters`);
     }
@@ -429,9 +461,11 @@ export class U5CProvider
 
     // Fetch specific UTxO if index is given
     if (index !== undefined) {
-      const [utxo] = await this.queryClient.readUtxosByOutputRef([
-        { txHash: txHashBytes, outputIndex: index },
-      ]);
+      const [utxo] = await this.call("readUtxos", this.queryClient, (client) =>
+        client.readUtxosByOutputRef([
+          { txHash: txHashBytes, outputIndex: index },
+        ]),
+      );
       return utxo
         ? [this._rpcUtxoToMeshUtxo(utxo.txoRef, utxo.parsedValued!)]
         : [];
@@ -448,7 +482,9 @@ export class U5CProvider
         outputIndex: outputIndex + i,
       }));
 
-      const utxos = await this.queryClient.readUtxosByOutputRef(batch);
+      const utxos = await this.call("readUtxos", this.queryClient, (client) =>
+        client.readUtxosByOutputRef(batch),
+      );
       const meshUtxos = utxos.map((u) =>
         this._rpcUtxoToMeshUtxo(u.txoRef, u.parsedValued!),
       );
@@ -512,6 +548,17 @@ export class U5CProvider
     );
 
     return Promise.race([onConfirmed, onTimeout]);
+  }
+
+  /** Sends a request with a client of the SDK, and ends it after the timeout */
+  private call<T, Client extends { inner: object }>(
+    method: string,
+    client: Client,
+    request: (client: Client) => Promise<T>,
+  ): Promise<T> {
+    return withTimeout(`U5CProvider ${method}`, this.timeoutMs, (signal) =>
+      request(withSignal(client, signal)),
+    );
   }
 
   /**

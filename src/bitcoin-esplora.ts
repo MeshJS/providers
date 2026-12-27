@@ -7,13 +7,21 @@ import {
   BitcoinTxStatus,
   BitcoinUTxO,
 } from "./types/bitcoin";
-import { parseFetchError, statusKind, SUBMIT_KINDS, textOf } from "./utils";
+import { ProviderOptions } from "./types/provider-options";
+import {
+  parseFetchError,
+  statusKind,
+  SUBMIT_KINDS,
+  textOf,
+  timeoutOf,
+  withTimeout,
+} from "./utils";
 
 export type BlockstreamNetwork = "mainnet" | "testnet";
 
 type EsploraHeaders = Record<string, string>;
 
-type EsploraClientOptions = {
+type EsploraClientOptions = ProviderOptions & {
   name: string;
   baseUrl: string;
   getHeaders?: () => Promise<EsploraHeaders>;
@@ -29,17 +37,20 @@ export class EsploraBitcoinClient {
   private readonly baseUrl: string;
   private readonly getHeaders: () => Promise<EsploraHeaders>;
   private readonly onUnauthorized?: () => void;
+  protected readonly timeoutMs: number;
 
   constructor({
     name,
     baseUrl,
     getHeaders,
     onUnauthorized,
+    ...options
   }: EsploraClientOptions) {
     this.name = name;
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.getHeaders = getHeaders ?? (async () => ({}));
     this.onUnauthorized = onUnauthorized;
+    this.timeoutMs = timeoutOf(options);
   }
 
   private async request(
@@ -68,23 +79,25 @@ export class EsploraBitcoinClient {
     kinds?: Parameters<typeof statusKind>[2],
   ): Promise<T> {
     const failed = `[${this.name}] ${what} failed`;
-    let res: Response;
-    try {
-      res = await this.request(path, init);
-      if (res.ok) return await read(res);
-    } catch (error) {
-      // The request for a token has failed
-      if (ProviderError.is(error)) throw error;
-      throw parseFetchError(failed, error);
-    }
+    return withTimeout(failed, this.timeoutMs, async (signal) => {
+      let res: Response;
+      try {
+        res = await this.request(path, { ...init, signal });
+        if (res.ok) return await read(res);
+      } catch (error) {
+        // The request for a token has failed
+        if (ProviderError.is(error)) throw error;
+        throw parseFetchError(failed, error);
+      }
 
-    const { status, statusText } = res;
-    const body = await res.text().catch(() => undefined);
-    throw new ProviderError(
-      `${failed}: ${textOf(body) ?? `${status} ${statusText}`}`,
-      // Esplora explains itself in plain text
-      { kind: statusKind(status, undefined, kinds), status, body },
-    );
+      const { status, statusText } = res;
+      const body = await res.text().catch(() => undefined);
+      throw new ProviderError(
+        `${failed}: ${textOf(body) ?? `${status} ${statusText}`}`,
+        // Esplora explains itself in plain text
+        { kind: statusKind(status, undefined, kinds), status, body },
+      );
+    });
   }
 
   protected async get<T>(path: string): Promise<T> {

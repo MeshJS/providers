@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from "axios";
+import { AxiosInstance } from "axios";
 
 import {
   AccountInfo,
@@ -30,7 +30,9 @@ import {
 } from "@meshsdk/core-cst";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
+import { ProviderOptions } from "./types";
 import {
+  createClient,
   emptyIfUnseen,
   fetchPage,
   fetchPart,
@@ -61,18 +63,17 @@ export class YaciProvider
   /**
    * Set the URL of the instance.
    * @param baseUrl The base URL of the instance.
+   * @param adminUrl Optional base URL of the admin API of a devnet
+   * @param options Optional timeout, for both APIs
    */
   constructor(
     baseUrl = "https://yaci-node.meshjs.dev/api/v1/",
     adminUrl?: string,
+    options?: ProviderOptions,
   ) {
-    this._axiosInstance = axios.create({
-      baseURL: baseUrl,
-    });
+    this._axiosInstance = createClient({ baseURL: baseUrl }, options);
     if (adminUrl) {
-      this._adminAxiosInstance = axios.create({
-        baseURL: adminUrl,
-      });
+      this._adminAxiosInstance = createClient({ baseURL: adminUrl }, options);
     }
   }
 

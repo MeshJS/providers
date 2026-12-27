@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from "axios";
+import { AxiosInstance } from "axios";
 
 import {
   AccountInfo,
@@ -13,7 +13,8 @@ import {
   UTxO,
 } from "@meshsdk/common";
 
-import { parseHttpError, unsupported } from "./utils";
+import { ProviderOptions } from "./types";
+import { createClient, parseHttpError, unsupported } from "./utils";
 
 // Unfortunately, Kupo is specifically used for fetching UTxOs and does not implement all methods of the IFetcher interface.
 // Kupo is a specialized service for indexing Transaction outputs (UTxOs) and does not provide all the
@@ -21,11 +22,13 @@ import { parseHttpError, unsupported } from "./utils";
 export class KupoProvider implements IFetcher {
   baseUrl: string;
   private readonly _axiosInstance: AxiosInstance;
-  constructor(baseUrl: string) {
+  /**
+   * @param baseUrl The base URL of the instance
+   * @param options Optional timeout
+   */
+  constructor(baseUrl: string, options?: ProviderOptions) {
     this.baseUrl = baseUrl;
-    this._axiosInstance = axios.create({
-      baseURL: this.baseUrl,
-    });
+    this._axiosInstance = createClient({ baseURL: this.baseUrl }, options);
   }
   /**
    * Not available via Kupo.

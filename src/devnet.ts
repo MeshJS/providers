@@ -45,16 +45,20 @@ import {
 } from "@meshsdk/common";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
+import { ProviderOptions } from "./types";
 import {
+  optionsIn,
   parseFetchError,
   statusKind,
   SUBMIT_KINDS,
+  timeoutOf,
   unsupported,
+  withTimeout,
 } from "./utils";
 
 // ── Public config type (re-exported so callers can type the constructor arg) ─
 
-export interface MeshDevnetConfig {
+export interface MeshDevnetConfig extends ProviderOptions {
   /**
    * Base URL of the running mesh-devnet server.
    * @default "http://localhost:4000"
@@ -109,6 +113,7 @@ export class MeshDevnetProvider
   implements IFetcher, ISubmitter, IEvaluator, IListener
 {
   private readonly base: string;
+  private readonly timeoutMs: number;
 
   /**
    * @param urlOrConfig  URL string **or** `MeshDevnetConfig` object.
@@ -120,6 +125,7 @@ export class MeshDevnetProvider
         ? urlOrConfig
         : (urlOrConfig.baseUrl ?? "http://localhost:4000");
     this.base = url.replace(/\/$/, "");
+    this.timeoutMs = timeoutOf(optionsIn([urlOrConfig]));
   }
 
   // ── ISubmitter ────────────────────────────────────────────────────────────
@@ -330,14 +336,13 @@ export class MeshDevnetProvider
     const poll = setInterval(async () => {
       attempts++;
       try {
-        const res = await fetch(`${this.base}/tx/${txHash}`);
-        if (res.ok) {
-          const data = (await res.json()) as { block?: string | null };
-          if (data.block) {
-            clearInterval(poll);
-            callback();
-            return;
-          }
+        const data = await this._getJson<{ block?: string | null }>(
+          `${this.base}/tx/${txHash}`,
+        );
+        if (data.block) {
+          clearInterval(poll);
+          callback();
+          return;
         }
       } catch {
         /* network blip — keep polling */
@@ -422,8 +427,10 @@ export class MeshDevnetProvider
   /** Liveness probe — resolves to `true` when the server is reachable. */
   async isHealthy(): Promise<boolean> {
     try {
-      const res = await fetch(`${this.base}/health`);
-      return res.ok;
+      return await withTimeout("isHealthy", this.timeoutMs, async (signal) => {
+        const res = await fetch(`${this.base}/health`, { signal });
+        return res.ok;
+      });
     } catch {
       return false;
     }
@@ -436,10 +443,23 @@ export class MeshDevnetProvider
   }
 
   /** Sends a request and reads the JSON it is answered with */
-  private async _request<T>(
+  private _request<T>(
     label: string,
     url: string,
     init?: RequestInit,
+    kinds?: Parameters<typeof statusKind>[2],
+  ): Promise<T> {
+    return withTimeout(
+      `MeshDevnetProvider ${label}`,
+      this.timeoutMs,
+      (signal) => this._send(label, url, { ...init, signal }, kinds),
+    );
+  }
+
+  private async _send<T>(
+    label: string,
+    url: string,
+    init: RequestInit,
     kinds?: Parameters<typeof statusKind>[2],
   ): Promise<T> {
     let res: Response;

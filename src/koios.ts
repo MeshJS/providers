@@ -1,4 +1,4 @@
-import axios, { AxiosInstance, CreateAxiosDefaults } from "axios";
+import { AxiosInstance, CreateAxiosDefaults } from "axios";
 
 import {
   AccountInfo,
@@ -33,10 +33,17 @@ import {
 } from "@meshsdk/core-cst";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
-import { KoiosAsset, KoiosReferenceScript, KoiosUTxO } from "./types";
 import {
+  KoiosAsset,
+  KoiosReferenceScript,
+  KoiosUTxO,
+  ProviderOptions,
+} from "./types";
+import {
+  createClient,
   getAdditionalUtxos,
   notFound,
+  optionsIn,
   parseAssetUnit,
   parseEvaluationError,
   parseHttpError,
@@ -80,10 +87,17 @@ export class KoiosProvider
   private readonly _axiosInstance: AxiosInstance;
   private readonly _network: KoiosSupportedNetworks;
 
-  constructor(baseUrl: string, token?: string);
-  constructor(network: KoiosSupportedNetworks, token: string, version?: number);
+  constructor(baseUrl: string, token?: string, options?: ProviderOptions);
+  constructor(
+    network: KoiosSupportedNetworks,
+    token: string,
+    version?: number,
+    options?: ProviderOptions,
+  );
 
   constructor(...args: unknown[]) {
+    const options = optionsIn(args);
+
     if (typeof args[0] === "string" && args[0].startsWith("http")) {
       const config: CreateAxiosDefaults = { baseURL: args[0] };
 
@@ -95,7 +109,7 @@ export class KoiosProvider
         };
       }
 
-      this._axiosInstance = axios.create(config);
+      this._axiosInstance = createClient(config, options);
       this._network = "api";
     } else {
       let version = 1;
@@ -115,7 +129,7 @@ export class KoiosProvider
         };
       }
 
-      this._axiosInstance = axios.create(config);
+      this._axiosInstance = createClient(config, options);
     }
   }
 
