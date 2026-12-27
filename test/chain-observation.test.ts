@@ -79,7 +79,9 @@ describe("chain observation", () => {
       validContract: false,
     });
     post.mockResolvedValueOnce({ status: 200, data: [] });
-    await expect(provider.fetchTxInfo(hash)).rejects.toContain('"status":404');
+    await expect(provider.fetchTxInfo(hash)).rejects.toMatchObject({
+      kind: "notFound",
+    });
   });
 
   it.each([

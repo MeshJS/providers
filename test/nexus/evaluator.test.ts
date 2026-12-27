@@ -124,7 +124,7 @@ describe("NexusProvider evaluator", () => {
     }));
     const provider = makeProvider(async () => ({ status: 200 }), post);
 
-    await expect(provider.evaluateTx("aabbcc")).rejects.toMatch(
+    await expect(provider.evaluateTx("aabbcc")).rejects.toThrow(
       /Unknown redeemer tag/,
     );
   });

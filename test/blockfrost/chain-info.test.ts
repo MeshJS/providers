@@ -241,8 +241,7 @@ describe("BlockfrostProvider block heights and validContract", () => {
 
     const error = await provider.fetchTxInfo(TX_HASH).catch((e) => e);
 
-    expect(typeof error).toBe("string");
-    expect(JSON.parse(error).status).toBe(404);
+    expect(error).toMatchObject({ kind: "notFound", status: 404 });
     expect(get.mock.calls).toEqual([[`txs/${TX_HASH}`]]);
   });
 
@@ -280,8 +279,7 @@ describe("BlockfrostProvider block heights and validContract", () => {
 
     const error = await provider.fetchTxInfo(TX_HASH).catch((e) => e);
 
-    expect(typeof error).toBe("string");
-    expect(JSON.parse(error).status).toBe(500);
+    expect(error).toMatchObject({ kind: "unavailable", status: 500 });
     expect(get).toHaveBeenCalledTimes(2);
   });
 });

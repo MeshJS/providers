@@ -63,7 +63,10 @@ describe("IagonInsightProvider evaluator and submitter", () => {
       throw axiosError(503, { "retry-after": "1" });
     });
 
-    await expect(provider.submitTx("84a400")).rejects.toMatch(/"status":503/);
+    await expect(provider.submitTx("84a400")).rejects.toMatchObject({
+      kind: "unavailable",
+      status: 503,
+    });
     expect(calls).toBe(1);
   });
 

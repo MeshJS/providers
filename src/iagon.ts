@@ -30,7 +30,7 @@ import {
 } from "@meshsdk/core-cst";
 
 import { IagonInsightBudget, IagonInsightUTxO } from "./types";
-import { parseAssetUnit, parseHttpError } from "./utils";
+import { parseAssetUnit, parseHttpError, SUBMIT_KINDS } from "./utils";
 
 const PAGE = 100;
 
@@ -275,7 +275,7 @@ export class IagonInsightProvider
   async fetchTxInfo(hash: string): Promise<TransactionInfo> {
     try {
       const tx = await this.request({ url: this.bf(`txs/${hash}`) });
-      const utxos = await this.request({ url: this.bf(`txs/${hash}/utxos`) });
+      const utxos = await this.part(`txs/${hash}/utxos`);
       return <TransactionInfo>{
         block: tx.block,
         blockHeight: tx.block_height ?? undefined,
@@ -371,7 +371,7 @@ export class IagonInsightProvider
         false,
       );
     } catch (error) {
-      throw parseHttpError(error);
+      throw parseHttpError(error, SUBMIT_KINDS);
     }
   }
 
@@ -458,23 +458,29 @@ export class IagonInsightProvider
   }
 
   private async loadScript(hash: string): Promise<string> {
-    const info = await this.request({ url: this.bf(`scripts/${hash}`) });
+    const info = await this.part(`scripts/${hash}`);
     let script: PlutusScript | NativeScript;
     if (info.type.startsWith("plutus")) {
-      const { cbor } = await this.request({
-        url: this.bf(`scripts/${hash}/cbor`),
-      });
+      const { cbor } = await this.part(`scripts/${hash}/cbor`);
       script = {
         version: info.type.replace("plutus", "") as LanguageVersion,
         code: normalizePlutusScript(cbor, "DoubleCBOR"),
       };
     } else {
-      const { json } = await this.request({
-        url: this.bf(`scripts/${hash}/json`),
-      });
+      const { json } = await this.part(`scripts/${hash}/json`);
       script = json as NativeScript;
     }
     return toScriptRef(script).toCbor().toString();
+  }
+
+  // a part of something Iagon has already shown: that thing is there, so a 404
+  // means that this part of it is not served now
+  private async part(path: string): Promise<any> {
+    try {
+      return await this.request({ url: this.bf(path) });
+    } catch (error) {
+      throw parseHttpError(error, { 404: "unavailable" });
+    }
   }
 
   // a full page means there may be more, a short one is the last

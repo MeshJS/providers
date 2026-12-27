@@ -67,9 +67,11 @@ describe("IagonInsightProvider fetcher", () => {
     const provider = makeProvider(async () => {
       throw axiosError(402);
     });
-    await expect(provider.fetchAddressUTxOs("addr1xyz")).rejects.toMatch(
-      /"status":402/,
-    );
+    await expect(provider.fetchAddressUTxOs("addr1xyz")).rejects.toMatchObject({
+      kind: "rateLimited",
+      status: 402,
+      retryable: false,
+    });
   });
 
   it("fetches a reference script once for many outputs", async () => {

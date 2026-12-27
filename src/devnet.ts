@@ -39,11 +39,18 @@ import {
   IListener,
   ISubmitter,
   Protocol,
+  ProviderError,
   TransactionInfo,
   UTxO,
 } from "@meshsdk/common";
 
 import { utxosToAssets } from "./common/utxos-to-assets";
+import {
+  parseFetchError,
+  statusKind,
+  SUBMIT_KINDS,
+  unsupported,
+} from "./utils";
 
 // ── Public config type (re-exported so callers can type the constructor arg) ─
 
@@ -122,18 +129,16 @@ export class MeshDevnetProvider
    * Returns the transaction hash on success.
    */
   async submitTx(txHex: string): Promise<string> {
-    const res = await fetch(`${this.base}/tx/submit`, {
-      method: "POST",
-      headers: { "Content-Type": "application/cbor" },
-      body: Buffer.from(txHex, "hex"),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(
-        `MeshDevnetProvider submitTx failed [${res.status}]: ${(body as any).error ?? res.statusText}`,
-      );
-    }
-    const data = (await res.json()) as { txHash: string };
+    const data = await this._request<{ txHash: string }>(
+      "submitTx failed",
+      `${this.base}/tx/submit`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/cbor" },
+        body: Buffer.from(txHex, "hex"),
+      },
+      SUBMIT_KINDS,
+    );
     return data.txHash;
   }
 
@@ -251,19 +256,19 @@ export class MeshDevnetProvider
     _txHash: string,
     _certIndex: number,
   ): Promise<GovernanceProposalInfo> {
-    throw new Error(
+    throw unsupported(
       "fetchGovernanceProposal is not supported by MeshDevnetProvider: governance proposals are not implemented in the mesh-devnet.",
     );
   }
 
   async fetchHandle(_handle: string): Promise<object> {
-    throw new Error(
+    throw unsupported(
       "fetchHandle is not supported by MeshDevnetProvider: ADA Handles are mainnet-only NFTs and have no registry on the devnet.",
     );
   }
 
   async fetchHandleAddress(_handle: string): Promise<string> {
-    throw new Error(
+    throw unsupported(
       "fetchHandleAddress is not supported by MeshDevnetProvider: ADA Handles are mainnet-only NFTs and have no registry on the devnet.",
     );
   }
@@ -292,22 +297,17 @@ export class MeshDevnetProvider
     additionalUtxos: UTxO[] = [],
     _additionalTxs: string[] = [],
   ): Promise<Omit<Action, "data">[]> {
-    const res = await fetch(`${this.base}/evaluate`, {
+    const data = await this._request<
+      Array<{
+        tag: string;
+        index: number;
+        budget: { mem: number; steps: number };
+      }>
+    >("evaluateTx failed", `${this.base}/evaluate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ cbor: tx, additionalUTxOs: additionalUtxos }),
     });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(
-        `MeshDevnetProvider evaluateTx failed [${res.status}]: ${(body as any).error ?? res.statusText}`,
-      );
-    }
-    const data = (await res.json()) as Array<{
-      tag: string;
-      index: number;
-      budget: { mem: number; steps: number };
-    }>;
     return data.map((d) => ({
       tag: d.tag as any,
       index: d.index,
@@ -342,12 +342,8 @@ export class MeshDevnetProvider
       } catch {
         /* network blip — keep polling */
       }
-      if (attempts >= limit) {
-        clearInterval(poll);
-        throw new Error(
-          `MeshDevnetProvider: transaction ${txHash} not confirmed after ${limit} polls`,
-        );
-      }
+      // Nobody could catch an error of a timer: it would end the process
+      if (attempts >= limit) clearInterval(poll);
     }, 1_000);
   }
 
@@ -401,7 +397,8 @@ export class MeshDevnetProvider
     address: string,
     lovelace: bigint | number | string,
   ): Promise<string> {
-    const res = await fetch(
+    const data = await this._request<{ txHash: string }>(
+      "topup failed",
       `${this.base}/topup/${encodeURIComponent(address)}/${lovelace}`,
       {
         method: "POST",
@@ -409,12 +406,7 @@ export class MeshDevnetProvider
         body: "{}",
       },
     );
-    const data = await res.json();
-    if (!res.ok)
-      throw new Error(
-        `MeshDevnetProvider topup failed: ${(data as any).error}`,
-      );
-    return (data as any).txHash as string;
+    return data.txHash;
   }
 
   /** Returns the current chain tip, epoch, and network identity. */
@@ -439,18 +431,33 @@ export class MeshDevnetProvider
 
   // ── Internal helpers ──────────────────────────────────────────────────────
 
-  private async _getJson<T = unknown>(url: string): Promise<T> {
-    const res = await fetch(url);
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw Object.assign(
-        new Error(
-          `MeshDevnetProvider GET ${url} [${res.status}]: ${(body as any).error ?? res.statusText}`,
-        ),
-        { status: res.status },
-      );
+  private _getJson<T = unknown>(url: string): Promise<T> {
+    return this._request(`GET ${url}`, url);
+  }
+
+  /** Sends a request and reads the JSON it is answered with */
+  private async _request<T>(
+    label: string,
+    url: string,
+    init?: RequestInit,
+    kinds?: Parameters<typeof statusKind>[2],
+  ): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(url, init);
+      if (res.ok) return await res.json();
+    } catch (error) {
+      throw parseFetchError(`MeshDevnetProvider ${label}`, error);
     }
-    return res.json() as Promise<T>;
+
+    const { status, statusText } = res;
+    const body = await res.json().catch(() => undefined);
+    // The devnet answers in JSON; anything else is the page of another server
+    const kind = statusKind(status, body ?? "a page", kinds);
+    throw new ProviderError(
+      `MeshDevnetProvider ${label} [${status}]: ${body?.error ?? statusText}`,
+      { kind, status, body },
+    );
   }
 }
 
