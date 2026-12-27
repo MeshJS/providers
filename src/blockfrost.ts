@@ -35,13 +35,13 @@ import { utxosToAssets } from "./common/utxos-to-assets";
 import { OfflineFetcher } from "./offline/offline-fetcher";
 import { BlockfrostAsset, BlockfrostUTxO } from "./types";
 import {
+  fetchPage,
   fetchPart,
   getAdditionalUtxos,
   notFound,
   parseAssetUnit,
   parseHttpError,
   SUBMIT_KINDS,
-  throwIfNoHttpResponse,
   unsupported,
 } from "./utils";
 
@@ -239,12 +239,12 @@ export class BlockfrostProvider
       const fetcherOptions = { ...DEFAULT_FETCHER_OPTIONS, ...option };
 
       for (let i = 1; i <= fetcherOptions.maxPage!; i++) {
-        let { data, status } = await this._axiosInstance.get(
+        const rows = await fetchPage(
+          this._axiosInstance,
           `/addresses/${address}/transactions?page=${i}&order=${fetcherOptions.order}`,
         );
-        if (status !== 200) throw parseHttpError(data);
-        if (data.length === 0) break;
-        for (const tx of data) {
+        if (rows.length === 0) break;
+        for (const tx of rows) {
           const txInfo = await this.fetchTxInfo(tx.tx_hash);
 
           const _tx = {
@@ -271,9 +271,8 @@ export class BlockfrostProvider
   }
 
   /**
-   * UTXOs of the address. An HTTP error such as 404 (address unused) is an
-   * empty set. A request that never received a response is a network failure
-   * and rejects with that failure.
+   * UTXOs of the address. An address that the chain has never seen has none;
+   * a failed request rejects.
    * @param address - The address to fetch UTXO
    * @param asset - UTXOs of a given asset​
    * @returns - Array of UTxOs
@@ -301,51 +300,42 @@ export class BlockfrostProvider
       page = 1,
       utxos: UTxO[] = [],
     ): Promise<UTxO[]> => {
-      const { data, status } = await this._axiosInstance.get(
+      const rows: BlockfrostUTxO[] = await fetchPage(
+        this._axiosInstance,
         `${url}?page=${page}`,
       );
 
-      if (status === 200 || status == 202)
-        return data.length > 0
-          ? paginateUTxOs(page + 1, [
-              ...utxos,
-              ...(await Promise.all(
-                data.map((utxo: BlockfrostUTxO) =>
-                  this.toUTxO(utxo, utxo.tx_hash),
-                ),
-              )),
-            ])
-          : utxos;
-
-      throw parseHttpError(data);
+      return rows.length > 0
+        ? paginateUTxOs(page + 1, [
+            ...utxos,
+            ...(await Promise.all(
+              rows.map((utxo) => this.toUTxO(utxo, utxo.tx_hash)),
+            )),
+          ])
+        : utxos;
     };
 
-    try {
-      const fetchedUtxos = await paginateUTxOs();
+    const fetchedUtxos = await paginateUTxOs();
 
-      // Cache the fetched UTXOs if caching is enabled
-      if (
-        this._enableCaching &&
-        this._offlineFetcher &&
-        fetchedUtxos.length > 0
-      ) {
-        try {
-          this._offlineFetcher.addUTxOs(fetchedUtxos);
-        } catch (error) {
-          // Log error but don't fail the request
-          console.warn("Failed to cache UTXOs:", error);
-        }
+    // Cache the fetched UTXOs if caching is enabled
+    if (
+      this._enableCaching &&
+      this._offlineFetcher &&
+      fetchedUtxos.length > 0
+    ) {
+      try {
+        this._offlineFetcher.addUTxOs(fetchedUtxos);
+      } catch (error) {
+        // Log error but don't fail the request
+        console.warn("Failed to cache UTXOs:", error);
       }
-
-      return fetchedUtxos;
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
     }
+
+    return fetchedUtxos;
   }
 
   /**
-   * Fetches the asset addresses for a given asset.
+   * Fetches the asset addresses for a given asset. A failed request rejects.
    * @param asset - The asset to fetch addresses for
    */
   async fetchAssetAddresses(
@@ -356,24 +346,17 @@ export class BlockfrostProvider
       addresses: T[] = [],
     ): Promise<T[]> => {
       const { policyId, assetName } = parseAssetUnit(asset);
-      const { data, status } = await this._axiosInstance.get(
+      const rows = await fetchPage(
+        this._axiosInstance,
         `assets/${policyId}${assetName}/addresses?page=${page}`,
       );
 
-      if (status === 200 || status == 202)
-        return data.length > 0
-          ? paginateAddresses(page + 1, [...addresses, ...data])
-          : addresses;
-
-      throw parseHttpError(data);
+      return rows.length > 0
+        ? paginateAddresses(page + 1, [...addresses, ...rows])
+        : addresses;
     };
 
-    try {
-      return await paginateAddresses<{ address: string; quantity: string }>();
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
-    }
+    return paginateAddresses<{ address: string; quantity: string }>();
   }
 
   /**
@@ -472,7 +455,7 @@ export class BlockfrostProvider
   }
 
   /**
-   * Fetches the list of assets for a given policy ID.
+   * Fetches the list of assets for a given policy ID. A failed request rejects.
    * @param policyId The policy ID to fetch assets for
    * @param cursor The cursor for pagination
    * @returns The list of assets and the next cursor
@@ -481,25 +464,18 @@ export class BlockfrostProvider
     policyId: string,
     cursor = 1,
   ): Promise<{ assets: Asset[]; next: string | number | null }> {
-    try {
-      const { data, status } = await this._axiosInstance.get(
-        `assets/policy/${policyId}?page=${cursor}`,
-      );
+    const rows: BlockfrostAsset[] = await fetchPage(
+      this._axiosInstance,
+      `assets/policy/${policyId}?page=${cursor}`,
+    );
 
-      if (status === 200 || status == 202)
-        return {
-          assets: data.map((asset: BlockfrostAsset) => ({
-            unit: asset.asset,
-            quantity: asset.quantity,
-          })),
-          next: data.length === 100 ? cursor + 1 : null,
-        };
-
-      throw parseHttpError(data);
-    } catch (error) {
-      throwIfNoHttpResponse(error);
-      return { assets: [], next: null };
-    }
+    return {
+      assets: rows.map((asset) => ({
+        unit: asset.asset,
+        quantity: asset.quantity,
+      })),
+      next: rows.length === 100 ? Number(cursor) + 1 : null,
+    };
   }
 
   async fetchHandle(handle: string): Promise<AssetMetadata> {

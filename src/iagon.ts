@@ -30,7 +30,12 @@ import {
 } from "@meshsdk/core-cst";
 
 import { IagonInsightBudget, IagonInsightUTxO } from "./types";
-import { parseAssetUnit, parseHttpError, SUBMIT_KINDS } from "./utils";
+import {
+  emptyIfUnseen,
+  parseAssetUnit,
+  parseHttpError,
+  SUBMIT_KINDS,
+} from "./utils";
 
 const PAGE = 100;
 
@@ -104,15 +109,10 @@ export class IagonInsightProvider
    * request throws instead of answering with an empty list.
    */
   async fetchAddressUTxOs(address: string, asset?: string): Promise<UTxO[]> {
-    try {
-      const rows = await this.pages<IagonInsightUTxO>(
-        `addresses/${address}/utxos${asset ? `/${asset}` : ""}`,
-      );
-      return await Promise.all(rows.map((u) => this.toUTxO(u, u.tx_hash)));
-    } catch (error) {
-      if (isNotFound(error)) return [];
-      throw parseHttpError(error);
-    }
+    const rows = await this.pages<IagonInsightUTxO>(
+      `addresses/${address}/utxos${asset ? `/${asset}` : ""}`,
+    );
+    return Promise.all(rows.map((u) => this.toUTxO(u, u.tx_hash)));
   }
 
   async fetchAddressTxs(
@@ -123,10 +123,11 @@ export class IagonInsightProvider
     const txs: TransactionInfo[] = [];
     try {
       for (let page = 1; page <= (opts.maxPage ?? 1); page++) {
-        const rows = await this.request({
-          url: this.bf(`addresses/${address}/transactions`),
-          params: { count: PAGE, page, order: opts.order },
-        });
+        const rows = await this.page<any>(
+          `addresses/${address}/transactions`,
+          page,
+          opts.order,
+        );
         for (const tx of rows) {
           const info = await this.fetchTxInfo(tx.tx_hash);
           txs.push({
@@ -147,12 +148,7 @@ export class IagonInsightProvider
     asset: string,
   ): Promise<{ address: string; quantity: string }[]> {
     const { policyId, assetName } = parseAssetUnit(asset);
-    try {
-      return await this.pages(`assets/${policyId}${assetName}/addresses`);
-    } catch (error) {
-      if (isNotFound(error)) return [];
-      throw parseHttpError(error);
-    }
+    return this.pages(`assets/${policyId}${assetName}/addresses`);
   }
 
   async fetchAssetMetadata(asset: string): Promise<AssetMetadata> {
@@ -207,21 +203,14 @@ export class IagonInsightProvider
     policyId: string,
     cursor: number | string = 1,
   ): Promise<{ assets: Asset[]; next: number | null }> {
-    try {
-      const rows = await this.request({
-        url: this.bf(`assets/policy/${policyId}`),
-        params: { count: PAGE, page: cursor },
-      });
-      return {
-        assets: rows.map((a: { asset: string; quantity: string }) => ({
-          unit: a.asset,
-          quantity: a.quantity,
-        })),
-        next: rows.length === PAGE ? Number(cursor) + 1 : null,
-      };
-    } catch (error) {
-      throw parseHttpError(error);
-    }
+    const rows = await this.page<{ asset: string; quantity: string }>(
+      `assets/policy/${policyId}`,
+      cursor,
+    );
+    return {
+      assets: rows.map((a) => ({ unit: a.asset, quantity: a.quantity })),
+      next: rows.length === PAGE ? Number(cursor) + 1 : null,
+    };
   }
 
   async fetchProtocolParameters(epoch = Number.NaN): Promise<Protocol> {
@@ -483,14 +472,28 @@ export class IagonInsightProvider
     }
   }
 
+  // nothing for what the chain has never seen; throws unless Iagon has answered
+  // with a list
+  private async page<T>(
+    path: string,
+    page: number | string,
+    order?: IFetcherOptions["order"],
+  ): Promise<T[]> {
+    try {
+      const params = { count: PAGE, page, order };
+      const rows = await this.request({ url: this.bf(path), params });
+      if (Array.isArray(rows)) return rows;
+      throw parseHttpError(rows);
+    } catch (error) {
+      return emptyIfUnseen(error);
+    }
+  }
+
   // a full page means there may be more, a short one is the last
   private async pages<T>(path: string): Promise<T[]> {
     const out: T[] = [];
     for (let page = 1; ; page++) {
-      const rows: T[] = await this.request({
-        url: this.bf(path),
-        params: { count: PAGE, page },
-      });
+      const rows = await this.page<T>(path, page);
       out.push(...rows);
       if (rows.length < PAGE) return out;
     }

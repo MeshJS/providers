@@ -40,17 +40,37 @@ import {
   parseAssetUnit,
   parseHttpError,
   SUBMIT_KINDS,
-  throwIfNoHttpResponse,
   unsupported,
 } from "./utils";
 import { readTransactionValidity } from "./utils/read-transaction-validity";
 
 export type KoiosSupportedNetworks = "api" | "preview" | "preprod" | "guild";
 
+/** The most rows in one answer of Koios */
+const PAGE = 1000;
+
+/** How many hashes fit into one request: the public tier takes a body of up to 5 KB */
+const TX_BATCH = 70;
+
 /** Koios has no 404 of its own: it answers with an empty list for what it does not know */
 const assertFound = (rows: unknown, what: string): void => {
   if (Array.isArray(rows) && rows.length === 0) throw notFound(what);
 };
+
+/** A row of `tx_info` */
+const toTransactionInfo = (tx: any): TransactionInfo =>
+  <TransactionInfo>{
+    block: tx.block_hash,
+    blockHeight: tx.block_height ?? undefined,
+    deposit: tx.deposit,
+    fees: tx.fee,
+    hash: tx.tx_hash,
+    index: tx.tx_block_index,
+    invalidAfter: tx.invalid_after?.toString() ?? "",
+    invalidBefore: tx.invalid_before?.toString() ?? "",
+    slot: tx.absolute_slot.toString(),
+    size: tx.tx_size,
+  };
 
 export class KoiosProvider
   implements IFetcher, IListener, ISubmitter, IEvaluator
@@ -141,6 +161,7 @@ export class KoiosProvider
 
   /**
    * Fetches transactions for a given address, paginated by `option.maxPage` pages of 1000 each.
+   * A failed request rejects.
    * @param address - The address to fetch transactions for
    * @param option - Pagination options
    */
@@ -148,79 +169,38 @@ export class KoiosProvider
     address: string,
     option: IFetcherOptions = DEFAULT_FETCHER_OPTIONS,
   ): Promise<TransactionInfo[]> {
-    const pageSize = 1000;
-    const allHashes: string[] = [];
-    let page = 0;
+    const order = option.order ?? "desc";
 
-    while (page < (option.maxPage ?? 100)) {
-      try {
-        const { data, status } = await this._axiosInstance.post(
-          `address_txs`,
-          { _addresses: [address] },
-          {
-            params: {
-              offset: page * pageSize,
-              limit: pageSize,
-              order: option.order,
-            },
-          },
-        );
-        if (status !== 200 && status !== 202) break;
-        const hashes: string[] = (data ?? []).map(
-          (tx: any) => tx.tx_hash as string,
-        );
-        allHashes.push(...hashes);
-        if (hashes.length < pageSize) break;
-        page++;
-      } catch (error) {
-        throwIfNoHttpResponse(error);
-        break;
-      }
+    // A Set, as a new block between two requests moves rows to the next page
+    const seen = new Set<string>();
+    for (let page = 0; page < (option.maxPage ?? 100); page++) {
+      const rows = await this.post(
+        `address_txs?offset=${page * PAGE}&limit=${PAGE}&order=block_height.${order},tx_hash.asc`,
+        { _addresses: [address] },
+      );
+      if (!Array.isArray(rows)) throw parseHttpError(rows);
+      for (const row of rows) seen.add(row.tx_hash);
+      if (rows.length < PAGE) break;
+    }
+    const hashes = [...seen];
+
+    const txs: TransactionInfo[] = [];
+    for (let i = 0; i < hashes.length; i += TX_BATCH) {
+      const rows = await this.post("tx_info", {
+        _tx_hashes: hashes.slice(i, i + TX_BATCH),
+      });
+      txs.push(...rows.map(toTransactionInfo));
     }
 
-    if (allHashes.length === 0) return [];
-
-    // Koios tx_info accepts up to 1000 hashes per request.
-    const batches: string[][] = [];
-    for (let i = 0; i < allHashes.length; i += 1000) {
-      batches.push(allHashes.slice(i, i + 1000));
-    }
-
-    const results: TransactionInfo[] = [];
-    for (const batch of batches) {
-      try {
-        const { data, status } = await this._axiosInstance.post(`tx_info`, {
-          _tx_hashes: batch,
-        });
-        if (status === 200 || status === 202) {
-          results.push(
-            ...data.map(
-              (tx: any) =>
-                <TransactionInfo>{
-                  block: tx.block_hash ?? "",
-                  deposit: tx.deposit?.toString() ?? "0",
-                  fees: tx.fee?.toString() ?? "0",
-                  hash: tx.tx_hash,
-                  index: tx.tx_block_index ?? 0,
-                  invalidAfter: tx.invalid_hereafter?.toString() ?? "",
-                  invalidBefore: tx.invalid_before?.toString() ?? "",
-                  slot: tx.absolute_slot?.toString() ?? "",
-                  size: tx.tx_size ?? 0,
-                },
-            ),
-          );
-        }
-      } catch (error) {
-        throwIfNoHttpResponse(error);
-        // Skip failed batches rather than aborting entirely.
-      }
-    }
-
-    return results;
+    // Koios answers in an order of its own
+    const direction = order === "asc" ? 1 : -1;
+    return txs.sort(
+      (a, b) => direction * (+a.slot - +b.slot || a.index - b.index),
+    );
   }
 
   /**
-   * UTXOs of the address.
+   * UTXOs of the address. A failed request rejects.
    * @param address - The address to fetch UTXO
    * @param asset - UTXOs of a given asset​
    * @returns - Array of UTxOs
@@ -231,7 +211,7 @@ export class KoiosProvider
         _addresses: [address],
       });
 
-      if (status === 200) {
+      if (status === 200 && Array.isArray(data)) {
         const utxos = <UTxO[]>(
           data
             .flatMap((info: { utxo_set: [] }) => info.utxo_set)
@@ -248,8 +228,7 @@ export class KoiosProvider
 
       throw parseHttpError(data);
     } catch (error) {
-      throwIfNoHttpResponse(error);
-      return [];
+      throw parseHttpError(error);
     }
   }
 
@@ -543,18 +522,7 @@ export class KoiosProvider
 
       assertFound(data, `Transaction ${hash}`);
       if (status === 200 && data.length === 1) {
-        const transaction = <TransactionInfo>{
-          block: data[0].block_hash,
-          blockHeight: data[0].block_height ?? undefined,
-          deposit: data[0].deposit,
-          fees: data[0].fee,
-          hash: data[0].tx_hash,
-          index: data[0].tx_block_index,
-          invalidAfter: data[0].invalid_after?.toString() ?? "",
-          invalidBefore: data[0].invalid_before?.toString() ?? "",
-          slot: data[0].absolute_slot.toString(),
-          size: data[0].tx_size,
-        };
+        const transaction = toTransactionInfo(data[0]);
         const validContract =
           typeof data[0].valid_contract === "boolean"
             ? data[0].valid_contract

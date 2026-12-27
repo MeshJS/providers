@@ -163,6 +163,33 @@ export const fetchPart = async (
   }
 };
 
+/**
+ * What a failed request for a list ends with. A provider may answer with a 404 for an address,
+ * an asset or a policy that the chain has never seen: its list is empty, which is no failure.
+ * Only the provider's own JSON says so, as a 404 with no body may be a missing endpoint.
+ */
+export const emptyIfUnseen = (failure: unknown): [] => {
+  const error = parseHttpError(failure);
+  if (!ProviderError.is(error)) throw error;
+  if (error.kind !== "notFound" || error.body === undefined) throw error;
+  return [];
+};
+
+/** Fetches one page of a list. Rejects unless the provider has answered with a list. */
+export const fetchPage = async (
+  client: AxiosInstance,
+  url: string,
+): Promise<any[]> => {
+  try {
+    const { data, status } = await client.get(url);
+    const rows = data ?? [];
+    if ((status === 200 || status === 202) && Array.isArray(rows)) return rows;
+    throw parseHttpError(data);
+  } catch (error) {
+    return emptyIfUnseen(error);
+  }
+};
+
 /** What to throw when a provider answers a request for one thing with nothing */
 export const notFound = (what: string): ProviderError =>
   new ProviderError(`${what} not found`, { kind: "notFound" });
@@ -170,14 +197,3 @@ export const notFound = (what: string): ProviderError =>
 /** What to throw for a method that the provider does not support */
 export const unsupported = (message: string): ProviderError =>
   new ProviderError(message, { kind: "unsupported" });
-
-/**
- * Re-throw a request that never received an HTTP response. Callers that map an
- * HTTP error to an empty result still use this, so a refused connection, DNS
- * failure, or timeout is not reported as "no data".
- */
-export const throwIfNoHttpResponse = (error: unknown): void => {
-  if (axios.isAxiosError(error) && error.response === undefined) {
-    throw parseHttpError(error);
-  }
-};
