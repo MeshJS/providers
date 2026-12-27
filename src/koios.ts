@@ -50,17 +50,22 @@ export class KoiosProvider
   private readonly _axiosInstance: AxiosInstance;
   private readonly _network: KoiosSupportedNetworks;
 
-  constructor(baseUrl: string);
+  constructor(baseUrl: string, token?: string);
   constructor(network: KoiosSupportedNetworks, token: string, version?: number);
 
   constructor(...args: unknown[]) {
     if (typeof args[0] === "string" && args[0].startsWith("http")) {
-      this._axiosInstance = axios.create({
-        baseURL: args[0],
-        headers: {
+      const config: CreateAxiosDefaults = { baseURL: args[0] };
+
+      // Only send a bearer token when one is given: "Bearer undefined" is
+      // rejected with 403 by the public Koios tier.
+      if (typeof args[1] === "string" && args[1].length > 0) {
+        config.headers = {
           Authorization: `Bearer ${args[1]}`,
-        },
-      });
+        };
+      }
+
+      this._axiosInstance = axios.create(config);
       this._network = "api";
     } else {
       let version = 1;
