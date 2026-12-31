@@ -87,13 +87,20 @@ export class KoiosProvider
   private readonly _axiosInstance: AxiosInstance;
   private readonly _network: KoiosSupportedNetworks;
 
-  constructor(baseUrl: string, token?: string, options?: ProviderOptions);
   constructor(
     network: KoiosSupportedNetworks,
-    token: string,
+    token?: string,
     version?: number,
     options?: ProviderOptions,
   );
+  constructor(
+    network: KoiosSupportedNetworks,
+    token: string | undefined,
+    options?: ProviderOptions,
+  );
+  constructor(network: KoiosSupportedNetworks, options?: ProviderOptions);
+  constructor(baseUrl: string, token?: string, options?: ProviderOptions);
+  constructor(baseUrl: string, options?: ProviderOptions);
 
   constructor(...args: unknown[]) {
     const options = optionsIn(args);
@@ -123,7 +130,7 @@ export class KoiosProvider
 
       this._network = args[0] as KoiosSupportedNetworks;
 
-      if (typeof args[1] === "string") {
+      if (typeof args[1] === "string" && args[1].length > 0) {
         config.headers = {
           Authorization: `Bearer ${args[1]}`,
         };
@@ -191,7 +198,7 @@ export class KoiosProvider
     const seen = new Set<string>();
     for (let page = 0; page < (option.maxPage ?? 100); page++) {
       const rows = await this.post(
-        `address_txs?offset=${page * PAGE}&limit=${PAGE}&order=block_height.${order},tx_hash.asc`,
+        `address_txs?offset=${page * PAGE}&limit=${PAGE}&order=block_height.${encodeURIComponent(order)},tx_hash.asc`,
         { _addresses: [address] },
       );
       if (!Array.isArray(rows)) throw parseHttpError(rows);
@@ -258,7 +265,7 @@ export class KoiosProvider
     try {
       const { policyId, assetName } = parseAssetUnit(asset);
       const { data, status } = await this._axiosInstance.get(
-        `asset_addresses?_asset_policy=${policyId}&_asset_name=${assetName}`,
+        `asset_addresses?_asset_policy=${encodeURIComponent(policyId)}&_asset_name=${encodeURIComponent(assetName)}`,
       );
 
       if (status === 200)
@@ -288,7 +295,7 @@ export class KoiosProvider
     try {
       const { policyId, assetName } = parseAssetUnit(asset);
       const { data, status } = await this._axiosInstance.get(
-        `asset_info?_asset_policy=${policyId}&_asset_name=${assetName}`,
+        `asset_info?_asset_policy=${encodeURIComponent(policyId)}&_asset_name=${encodeURIComponent(assetName)}`,
       );
       assertFound(data, `Asset ${asset}`);
       if (status === 200)
@@ -391,7 +398,7 @@ export class KoiosProvider
   async fetchCollectionAssets(policyId: string): Promise<{ assets: Asset[] }> {
     try {
       const { data, status } = await this._axiosInstance.get(
-        `policy_asset_info?_asset_policy=${policyId}`,
+        `policy_asset_info?_asset_policy=${encodeURIComponent(policyId)}`,
       );
 
       if (status === 200)
@@ -434,7 +441,7 @@ export class KoiosProvider
     try {
       const assetName = fromUTF8(handle.replace("$", ""));
       const { data, status } = await this._axiosInstance.get(
-        `asset_addresses?_asset_policy=${SUPPORTED_HANDLES[1]}&_asset_name=${assetName}`,
+        `asset_addresses?_asset_policy=${SUPPORTED_HANDLES[1]}&_asset_name=${encodeURIComponent(assetName)}`,
       );
 
       assertFound(data, `Handle ${handle}`);
@@ -459,7 +466,7 @@ export class KoiosProvider
       }
 
       const { data, status } = await this._axiosInstance.get(
-        `epoch_params?_epoch_no=${epoch}`,
+        `epoch_params?_epoch_no=${encodeURIComponent(epoch)}`,
       );
 
       assertFound(data, `Protocol parameters of epoch ${epoch}`);
@@ -508,7 +515,7 @@ export class KoiosProvider
       }
 
       const { data, status } = await this._axiosInstance.get(
-        `epoch_params?_epoch_no=${targetEpoch}`,
+        `epoch_params?_epoch_no=${encodeURIComponent(targetEpoch)}`,
       );
 
       assertFound(data, `Cost models of epoch ${targetEpoch}`);
@@ -626,7 +633,7 @@ export class KoiosProvider
   ): Promise<GovernanceProposalInfo> {
     try {
       const { data, status } = await this._axiosInstance.get(
-        `proposal_list?_proposal_tx_hash=eq.${txHash}`,
+        `proposal_list?_proposal_tx_hash=eq.${encodeURIComponent(txHash)}`,
       );
 
       if (status === 200 && Array.isArray(data)) {

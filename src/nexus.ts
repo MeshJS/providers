@@ -240,6 +240,11 @@ export class NexusProvider
     network?: NexusSupportedNetworks,
     options?: ProviderOptions,
   );
+  constructor(
+    baseUrl: string,
+    apiKey: string | undefined,
+    options?: ProviderOptions,
+  );
 
   /**
    * If you are using the hosted Nexus instance, pass your API key. The key is
@@ -256,6 +261,7 @@ export class NexusProvider
     network?: NexusSupportedNetworks,
     options?: ProviderOptions,
   );
+  constructor(urlOrApiKey: string, options?: ProviderOptions);
 
   constructor(...args: unknown[]) {
     const first = args[0] as string;
@@ -269,7 +275,8 @@ export class NexusProvider
         ? args[1]
         : undefined
       : first;
-    const network = (isUrl ? args[2] : args[1]) as string | undefined;
+    const rawNetwork = isUrl ? args[2] : args[1];
+    const network = typeof rawNetwork === "string" ? rawNetwork : undefined;
     const networkId =
       network === undefined ? undefined : toNexusNetworkId(network);
 
@@ -347,7 +354,7 @@ export class NexusProvider
 
     try {
       const { data, status } = await this._axiosInstance.get(
-        `account/${rewardAddress}/info`,
+        `account/${encodeURIComponent(rewardAddress)}/info`,
       );
 
       if (status === 200 || status === 202)
@@ -395,7 +402,7 @@ export class NexusProvider
       for (let page = 1; page <= fetcherOptions.maxPage!; page++) {
         const rows = await fetchPage(
           this._axiosInstance,
-          `addresses/transactions/${address}?page=${page}&pageSize=${DEFAULT_PAGE_SIZE}`,
+          `addresses/transactions/${encodeURIComponent(address)}?page=${page}&pageSize=${DEFAULT_PAGE_SIZE}`,
         );
         if (rows.length === 0) break;
 
@@ -427,8 +434,8 @@ export class NexusProvider
    * @returns - Array of UTxOs
    */
   async fetchAddressUTxOs(address: string, asset?: string): Promise<UTxO[]> {
-    const filter = asset !== undefined ? `/${asset}` : "";
-    const url = `addresses/${address}/utxos${filter}`;
+    const filter = asset !== undefined ? `/${encodeURIComponent(asset)}` : "";
+    const url = `addresses/${encodeURIComponent(address)}/utxos${filter}`;
 
     // Iterative pagination: a full page means "there may be more", a short (or
     // empty) page is the last one. MAX_PAGES bounds a backend that ignores
@@ -463,7 +470,7 @@ export class NexusProvider
     ): Promise<{ address: string; quantity: string }[]> => {
       const rows = await fetchPage(
         this._axiosInstance,
-        `assets/${unit}/holders?page=${page}&pageSize=${DEFAULT_PAGE_SIZE}`,
+        `assets/${encodeURIComponent(unit)}/holders?page=${page}&pageSize=${DEFAULT_PAGE_SIZE}`,
       );
 
       return rows.length > 0
@@ -489,7 +496,7 @@ export class NexusProvider
     try {
       const { policyId, assetName } = parseAssetUnit(asset);
       const { data, status } = await this._axiosInstance.get(
-        `assets/detailedInfo?assetPolicy=${policyId}&assetName=${assetName}`,
+        `assets/detailedInfo?assetPolicy=${encodeURIComponent(policyId)}&assetName=${encodeURIComponent(assetName)}`,
       );
 
       if (status === 200 || status === 202) {
@@ -531,7 +538,9 @@ export class NexusProvider
 
   async fetchBlockInfo(hash: string): Promise<BlockInfo> {
     try {
-      const { data, status } = await this._axiosInstance.get(`blocks/${hash}`);
+      const { data, status } = await this._axiosInstance.get(
+        `blocks/${encodeURIComponent(hash)}`,
+      );
 
       if (status === 200 || status === 202) return this.toBlockInfo(data);
 
@@ -547,7 +556,7 @@ export class NexusProvider
   ): Promise<{ assets: Asset[]; next: string | number | null }> {
     const rows = await fetchPage(
       this._axiosInstance,
-      `policy/${policyId}/assets?page=${cursor}&pageSize=${DEFAULT_PAGE_SIZE}`,
+      `policy/${encodeURIComponent(policyId)}/assets?page=${encodeURIComponent(cursor)}&pageSize=${DEFAULT_PAGE_SIZE}`,
     );
 
     return {
@@ -597,7 +606,7 @@ export class NexusProvider
     return toCostModelLists(
       await this.get(
         epoch !== undefined && !isNaN(epoch)
-          ? `epoch/params?epoch_no=${epoch}`
+          ? `epoch/params?epoch_no=${encodeURIComponent(epoch)}`
           : `epoch/latest/parameters`,
       ),
     );
@@ -607,7 +616,7 @@ export class NexusProvider
     try {
       const paramsUrl = isNaN(epoch)
         ? `epoch/latest/parameters`
-        : `epoch/params?epoch_no=${epoch}`;
+        : `epoch/params?epoch_no=${encodeURIComponent(epoch)}`;
       const { data, status } = await this._axiosInstance.get(paramsUrl);
 
       if (status === 200 || status === 202) {
@@ -655,7 +664,7 @@ export class NexusProvider
   async fetchTxInfo(hash: string): Promise<TransactionInfo> {
     try {
       const { data, status } = await this._axiosInstance.get(
-        `transactions/${hash}`,
+        `transactions/${encodeURIComponent(hash)}`,
       );
 
       if (status === 200 || status === 202) {
@@ -711,7 +720,7 @@ export class NexusProvider
         blockHash?: string;
         blockHeight?: number;
         cbor?: string;
-      }>(`transactions/${hash}/cbor`);
+      }>(`transactions/${encodeURIComponent(hash)}/cbor`);
     } catch {
       // The raw transaction endpoint may be unavailable to this provider.
       return undefined;
@@ -736,7 +745,7 @@ export class NexusProvider
   async fetchUTxOs(hash: string, index?: number): Promise<UTxO[]> {
     try {
       const { data, status } = await this._axiosInstance.get(
-        `transactions/${hash}/utxos`,
+        `transactions/${encodeURIComponent(hash)}/utxos`,
       );
 
       if (status === 200 || status === 202) {
@@ -764,7 +773,7 @@ export class NexusProvider
     certIndex: number,
   ): Promise<GovernanceProposalInfo> {
     try {
-      const govActionId = `${txHash}%23${certIndex}`;
+      const govActionId = `${encodeURIComponent(txHash)}%23${encodeURIComponent(certIndex)}`;
       const { data, status } = await this._axiosInstance.get(
         `governance/proposals/${govActionId}`,
       );
@@ -976,7 +985,7 @@ export class NexusProvider
   ): Promise<NexusScript | undefined> {
     try {
       const { data, status } = await this._axiosInstance.get(
-        `scripts/${scriptHash}`,
+        `scripts/${encodeURIComponent(scriptHash)}`,
       );
       if (status === 200 || status === 202) return data as NexusScript;
       throw parseHttpError(data);
@@ -1003,7 +1012,7 @@ export class NexusProvider
     if (!scriptHash) return undefined;
     try {
       const { data, status } = await this._axiosInstance.get(
-        `scripts/${scriptHash}`,
+        `scripts/${encodeURIComponent(scriptHash)}`,
       );
       if (status === 200 || status === 202) {
         const script = data as NexusScript;

@@ -16,16 +16,18 @@ describe("YaciProvider fetchCostModels", () => {
   let provider: YaciProvider;
   let responseStatus: number;
   let responseBody: unknown;
+  let routeOverride: ((url: string) => unknown | undefined) | undefined;
   let requests: string[];
 
   beforeAll(async () => {
     server = createServer((request, response) => {
       requests.push(`${request.method} ${request.url}`);
       request.resume();
+      const custom = request.url ? routeOverride?.(request.url) : undefined;
       response.writeHead(responseStatus, {
         "Content-Type": "application/json",
       });
-      response.end(JSON.stringify(responseBody));
+      response.end(JSON.stringify(custom !== undefined ? custom : responseBody));
     });
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
@@ -37,6 +39,7 @@ describe("YaciProvider fetchCostModels", () => {
 
   beforeEach(() => {
     requests = [];
+    routeOverride = undefined;
     responseStatus = 200;
     responseBody = {
       cost_models_raw: {
@@ -182,19 +185,50 @@ describe("YaciProvider fetchCostModels", () => {
 
       const address =
         "addr_test1qrhsnfvaqnd8r7dm9f9c5fscyfqmqzptyrn63dzrgvfw6p7vxwdrt70qlcpeeagscasafhffqsxy36t90ldv06wqrk2qkdr4hz";
+      const txInHash = "11".repeat(32);
+      const collateralHash = "22".repeat(32);
+      routeOverride = (url) => {
+        if (url === `/api/v1/txs/${txInHash}/utxos`) {
+          return {
+            outputs: [
+              {
+                output_index: 0,
+                address,
+                amount: [{ unit: "lovelace", quantity: 100000000 }],
+              },
+            ],
+          };
+        }
+        if (url === `/api/v1/txs/${collateralHash}/utxos`) {
+          return {
+            outputs: [
+              {
+                output_index: 0,
+                address,
+                amount: [{ unit: "lovelace", quantity: 5000000 }],
+              },
+            ],
+          };
+        }
+        return undefined;
+      };
       const script = "49480100002221200101";
       const policyId = resolveScriptHash(script, "V3");
-      const makeBuilder = () =>
-        new MeshTxBuilder({ fetcher: provider })
+      const makeBuilder = (withFetcher = false) =>
+        new MeshTxBuilder(
+          withFetcher
+            ? { fetcher: provider, evaluator: null }
+            : { evaluator: null },
+        )
           .txIn(
-            "11".repeat(32),
+            txInHash,
             0,
             [{ unit: "lovelace", quantity: "100000000" }],
             address,
             0,
           )
           .txInCollateral(
-            "22".repeat(32),
+            collateralHash,
             0,
             [{ unit: "lovelace", quantity: "5000000" }],
             address,
@@ -210,7 +244,7 @@ describe("YaciProvider fetchCostModels", () => {
         .setCostModels(chainModels)
         .complete();
       const defaultTx = await makeBuilder().setCostModels(defaults).complete();
-      const builder = makeBuilder();
+      const builder = makeBuilder(true);
       if (mode === "explicit") {
         builder.setCostModels(await provider.fetchCostModels());
       }
@@ -221,7 +255,7 @@ describe("YaciProvider fetchCostModels", () => {
       expect(scriptDataHash(expectedTx)).toBeDefined();
       expect(scriptDataHash(actualTx)).toBe(scriptDataHash(expectedTx));
       expect(scriptDataHash(actualTx)).not.toBe(scriptDataHash(defaultTx));
-      expect(requests).toEqual(["GET /api/v1/epochs/latest/parameters"]);
+      expect(requests).toContain("GET /api/v1/epochs/latest/parameters");
     },
   );
 });

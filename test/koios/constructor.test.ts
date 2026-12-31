@@ -32,8 +32,21 @@ describe("KoiosProvider constructor", () => {
     expect(
       authHeader(new KoiosProvider("preview", undefined as unknown as string)),
     ).toBeUndefined();
+    expect(authHeader(new KoiosProvider("preview", ""))).toBeUndefined();
     expect(authHeader(new KoiosProvider("preview", "my-token"))).toBe(
       "Bearer my-token",
     );
+  });
+
+  it("accepts ProviderOptions without requiring a token placeholder", () => {
+    const customUrl = new KoiosProvider("https://preview.koios.rest/api/v1", {
+      timeoutMs: 4321,
+    }) as any;
+    expect(authHeader(customUrl)).toBeUndefined();
+    expect(customUrl._axiosInstance.defaults.timeout).toBe(4321);
+
+    const byNetwork = new KoiosProvider("preview", { timeoutMs: 1234 }) as any;
+    expect(authHeader(byNetwork)).toBeUndefined();
+    expect(byNetwork._axiosInstance.defaults.timeout).toBe(1234);
   });
 });

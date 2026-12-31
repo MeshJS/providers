@@ -94,7 +94,7 @@ export class YaciProvider
 
     try {
       const { data, status } = await this._axiosInstance.get(
-        `accounts/${rewardAddress}`,
+        `accounts/${encodeURIComponent(rewardAddress)}`,
       );
 
       if (status === 200)
@@ -121,7 +121,7 @@ export class YaciProvider
     if (scriptHash) {
       const { type } = await fetchPart(
         this._axiosInstance,
-        `scripts/${scriptHash}`,
+        `scripts/${encodeURIComponent(scriptHash)}`,
       );
       let script;
       if (type.startsWith("plutus")) {
@@ -235,8 +235,8 @@ export class YaciProvider
    * @returns - Array of UTxOs
    */
   async fetchAddressUTxOs(address: string, asset?: string): Promise<UTxO[]> {
-    const filter = asset !== undefined ? `/${asset}` : "";
-    const url = `addresses/${address}/utxos` + filter;
+    const filter = asset !== undefined ? `/${encodeURIComponent(asset)}` : "";
+    const url = `addresses/${encodeURIComponent(address)}/utxos` + filter;
 
     const paginateUTxOs = async (
       page = 1,
@@ -275,7 +275,7 @@ export class YaciProvider
     for (let page = 1; page <= (option.maxPage ?? 100); page++) {
       const rows = await fetchPage(
         this._axiosInstance,
-        `addresses/${address}/transactions?page=${page}&count=${pageSize}&order=${option.order ?? "desc"}`,
+        `addresses/${encodeURIComponent(address)}/transactions?page=${page}&count=${pageSize}&order=${encodeURIComponent(option.order ?? "desc")}`,
       );
       // The store goes on listing the transactions that it has pruned
       const found = await Promise.all(
@@ -305,7 +305,7 @@ export class YaciProvider
       const { policyId, assetName } = parseAssetUnit(asset);
       const rows = await fetchPage(
         this._axiosInstance,
-        `assets/${policyId}${assetName}/addresses?page=${page}`,
+        `assets/${encodeURIComponent(policyId + assetName)}/addresses?page=${page}`,
       );
 
       return rows.length > 0
@@ -325,7 +325,7 @@ export class YaciProvider
     try {
       const { policyId, assetName } = parseAssetUnit(asset);
       const { data, status } = await this._axiosInstance.get(
-        `assets/${policyId}${assetName}`,
+        `assets/${encodeURIComponent(policyId + assetName)}`,
       );
 
       if (status === 200)
@@ -350,7 +350,9 @@ export class YaciProvider
 
   async fetchBlockInfo(hash: string): Promise<BlockInfo> {
     try {
-      const { data, status } = await this._axiosInstance.get(`blocks/${hash}`);
+      const { data, status } = await this._axiosInstance.get(
+        `blocks/${encodeURIComponent(hash)}`,
+      );
 
       if (status === 200)
         return <BlockInfo>{
@@ -390,7 +392,7 @@ export class YaciProvider
   ): Promise<{ assets: Asset[]; next: string | number | null }> {
     const rows = await fetchPage(
       this._axiosInstance,
-      `assets/policy/${policyId}?page=${cursor}`,
+      `assets/policy/${encodeURIComponent(policyId)}?page=${encodeURIComponent(cursor)}`,
     );
 
     return {
@@ -414,7 +416,7 @@ export class YaciProvider
     try {
       const assetName = fromUTF8(handle.replace("$", ""));
       const { data, status } = await this._axiosInstance.get(
-        `assets/${SUPPORTED_HANDLES[1]}${assetName}/addresses`,
+        `assets/${SUPPORTED_HANDLES[1]}${encodeURIComponent(assetName)}/addresses`,
       );
 
       if (status === 200) {
@@ -436,7 +438,7 @@ export class YaciProvider
   async fetchProtocolParameters(epoch = Number.NaN): Promise<Protocol> {
     try {
       const { data, status } = await this._axiosInstance.get(
-        `epochs/${isNaN(epoch) ? "latest" : epoch}/parameters`,
+        `epochs/${isNaN(epoch) ? "latest" : encodeURIComponent(epoch)}/parameters`,
       );
 
       if (status === 200)
@@ -476,7 +478,9 @@ export class YaciProvider
    * @throws If any model is missing, empty, or contains values other than safe integers
    */
   async fetchCostModels(epoch?: number): Promise<number[][]> {
-    const parameters = await this.get(`epochs/${epoch ?? "latest"}/parameters`);
+    const parameters = await this.get(
+      `epochs/${epoch === undefined ? "latest" : encodeURIComponent(epoch)}/parameters`,
+    );
 
     return ["PlutusV1", "PlutusV2", "PlutusV3"].map((language) => {
       const model = parameters?.cost_models_raw?.[language];
@@ -498,7 +502,9 @@ export class YaciProvider
    */
   async fetchTxInfo(hash: string): Promise<TransactionInfo> {
     try {
-      const { data, status } = await this._axiosInstance.get(`txs/${hash}`);
+      const { data, status } = await this._axiosInstance.get(
+        `txs/${encodeURIComponent(hash)}`,
+      );
 
       if (status === 200) {
         const transaction = <TransactionInfo>{
@@ -535,9 +541,9 @@ export class YaciProvider
   async fetchUTxOs(hash: string, index?: number): Promise<UTxO[]> {
     try {
       const { data, status } = await this._axiosInstance.get(
-        `txs/${hash}/utxos`,
+        `txs/${encodeURIComponent(hash)}/utxos`,
       );
-      if (status === 200) {
+      if (status === 200 && Array.isArray(data?.outputs)) {
         const bfOutputs = data.outputs as YaciUTxO[];
         const outputsPromises: Promise<UTxO>[] = [];
         bfOutputs.forEach((output) => {
@@ -569,7 +575,7 @@ export class YaciProvider
   ): Promise<GovernanceProposalInfo> {
     try {
       const { data, status } = await this._axiosInstance.get(
-        `governance/proposals/${txHash}/${certIndex}`,
+        `governance/proposals/${encodeURIComponent(txHash)}/${encodeURIComponent(certIndex)}`,
       );
 
       if (status === 200) {
@@ -752,7 +758,7 @@ export class YaciProvider
       if (this._adminAxiosInstance === undefined)
         throw new Error("Admin URL not provided");
       const { status, data } = await this._adminAxiosInstance.get(
-        `local-cluster/api/admin/devnet/genesis/${era}`,
+        `local-cluster/api/admin/devnet/genesis/${encodeURIComponent(era)}`,
       );
 
       if (status === 200) {
@@ -792,14 +798,14 @@ export class YaciProvider
   }
 
   private async fetchPlutusScriptCBOR(scriptHash: string): Promise<string> {
-    const url = `scripts/${scriptHash}/cbor`;
+    const url = `scripts/${encodeURIComponent(scriptHash)}/cbor`;
     return (await fetchPart(this._axiosInstance, url)).cbor;
   }
 
   private async fetchNativeScriptJSON(
     scriptHash: string,
   ): Promise<NativeScript> {
-    const url = `scripts/${scriptHash}/json`;
+    const url = `scripts/${encodeURIComponent(scriptHash)}/json`;
     return (await fetchPart(this._axiosInstance, url)).json;
   }
 }

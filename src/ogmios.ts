@@ -21,25 +21,39 @@ import {
   withTimeout,
 } from "./utils";
 
+/** Opens a WebSocket, or throws a ProviderError when the URL itself is rejected */
+const openSocket = (url: string): WebSocket => {
+  try {
+    return new WebSocket(url);
+  } catch (error) {
+    throw new ProviderError(
+      error instanceof Error ? error.message : "Invalid Ogmios WebSocket URL",
+      { kind: "invalidRequest", cause: error },
+    );
+  }
+};
+
 /** Waits for a socket to open or to get a message. Rejects when it closes before that. */
 const next = (client: WebSocket, event: "open" | "message"): Promise<any> =>
   new Promise((resolve, reject) => {
-    client.addEventListener(event, resolve, { once: true });
-    client.addEventListener(
-      "close",
-      ({ code, reason }: CloseEvent) => {
-        const what =
-          event === "open"
-            ? "No connection to Ogmios"
-            : "Ogmios closed the connection without an answer";
-        reject(
-          new ProviderError(`${what} (${reason || code})`, {
-            kind: "unavailable",
-          }),
-        );
-      },
-      { once: true },
-    );
+    const onClose = ({ code, reason }: CloseEvent) => {
+      client.removeEventListener?.(event, onEvent);
+      const what =
+        event === "open"
+          ? "No connection to Ogmios"
+          : "Ogmios closed the connection without an answer";
+      reject(
+        new ProviderError(`${what} (${reason || code})`, {
+          kind: "unavailable",
+        }),
+      );
+    };
+    const onEvent = (value: any) => {
+      client.removeEventListener?.("close", onClose);
+      resolve(value);
+    };
+    client.addEventListener(event, onEvent, { once: true });
+    client.addEventListener("close", onClose, { once: true });
   });
 
 export class OgmiosProvider implements IEvaluator, ISubmitter {
@@ -95,7 +109,7 @@ export class OgmiosProvider implements IEvaluator, ISubmitter {
   }
 
   async onNextTx(callback: (tx: unknown) => void): Promise<() => void> {
-    const client = new WebSocket(this._baseUrl);
+    const client = openSocket(this._baseUrl);
     try {
       await withTimeout("Ogmios", this._timeoutMs, () => next(client, "open"));
     } catch (error) {
@@ -146,7 +160,7 @@ export class OgmiosProvider implements IEvaluator, ISubmitter {
 
   /** Sends a request on a connection of its own, and gives the `result` of its answer */
   private async request(method: string, params: unknown): Promise<any> {
-    const client = new WebSocket(this._baseUrl);
+    const client = openSocket(this._baseUrl);
     try {
       const { data } = await withTimeout(
         `Ogmios ${method}`,
