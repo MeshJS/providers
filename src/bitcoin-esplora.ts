@@ -105,17 +105,18 @@ export class EsploraBitcoinClient {
   }
 
   async fetchAddressInfo(address: string): Promise<BitcoinAddressInfo> {
-    return this.get(`/address/${address}`);
+    return this.get(`/address/${encodeURIComponent(address)}`);
   }
 
   async fetchAddressUTxOs(address: string): Promise<BitcoinUTxO[]> {
-    return this.get(`/address/${address}/utxo`);
+    return this.get(`/address/${encodeURIComponent(address)}/utxo`);
   }
 
   async fetchUTxO(txid: string, vout?: number): Promise<BitcoinUTxO[]> {
+    const encodedTxid = encodeURIComponent(txid);
     const [tx, outspends] = await Promise.all([
-      this.get<BitcoinTxInfo>(`/tx/${txid}`),
-      this.get<{ spent: boolean }[]>(`/tx/${txid}/outspends`),
+      this.get<BitcoinTxInfo>(`/tx/${encodedTxid}`),
+      this.get<{ spent: boolean }[]>(`/tx/${encodedTxid}/outspends`),
     ]);
     return tx.vout
       .map((out, index) => ({
@@ -138,12 +139,14 @@ export class EsploraBitcoinClient {
     address: string,
     lastSeenTxid?: string,
   ): Promise<BitcoinTxInfo[]> {
-    const suffix = lastSeenTxid ? `/txs/chain/${lastSeenTxid}` : "/txs";
-    return this.get(`/address/${address}${suffix}`);
+    const suffix = lastSeenTxid
+      ? `/txs/chain/${encodeURIComponent(lastSeenTxid)}`
+      : "/txs";
+    return this.get(`/address/${encodeURIComponent(address)}${suffix}`);
   }
 
   async fetchTxInfo(txid: string): Promise<BitcoinTxStatus> {
-    return this.get(`/tx/${txid}/status`);
+    return this.get(`/tx/${encodeURIComponent(txid)}/status`);
   }
 
   async fetchFeeEstimates(blocks: number): Promise<number> {
@@ -161,19 +164,21 @@ export class EsploraBitcoinClient {
   }
 
   async fetchScriptInfo(hash: string): Promise<BitcoinScriptInfo> {
-    return this.get(`/scripthash/${hash}`);
+    return this.get(`/scripthash/${encodeURIComponent(hash)}`);
   }
 
   async fetchScriptUTxOs(hash: string): Promise<BitcoinUTxO[]> {
-    return this.get(`/scripthash/${hash}/utxo`);
+    return this.get(`/scripthash/${encodeURIComponent(hash)}/utxo`);
   }
 
   async fetchScriptTxs(
     hash: string,
     lastSeenTxid?: string,
   ): Promise<BitcoinTxInfo[]> {
-    const suffix = lastSeenTxid ? `/txs/chain/${lastSeenTxid}` : "/txs";
-    return this.get(`/scripthash/${hash}${suffix}`);
+    const suffix = lastSeenTxid
+      ? `/txs/chain/${encodeURIComponent(lastSeenTxid)}`
+      : "/txs";
+    return this.get(`/scripthash/${encodeURIComponent(hash)}${suffix}`);
   }
 
   async submitTx(txHex: string): Promise<string> {

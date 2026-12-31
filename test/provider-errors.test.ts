@@ -4,6 +4,7 @@ import { inspect } from "node:util";
 
 import { ProviderError } from "@meshsdk/common";
 import {
+  BeginProvider,
   BlockfrostProvider,
   BlockstreamBitcoinProvider,
   BlockstreamEnterpriseBitcoinProvider,
@@ -661,5 +662,57 @@ describe("OgmiosProvider", () => {
     await call();
 
     expectClosed();
+  });
+});
+
+describe("malformed 200 payloads and security hardening", () => {
+  it("OgmiosProvider rejects an invalid WebSocket URL with a ProviderError", async () => {
+    const invalid = new OgmiosProvider("not-a-ws-url");
+    const error = await failure(invalid.submitTx("00"));
+    expect(error).toMatchObject({ kind: "invalidRequest", retryable: false });
+  });
+  it.each(["Blockfrost", "Yaci", "Iagon"] as const)(
+    "%s fetchUTxOs rejects a 200 payload missing outputs with a ProviderError",
+    async (name) => {
+      always(200, { unexpected: true });
+
+      const error = await failure(overHttp[name](url).fetchUTxOs(hash));
+
+      expect(error).toMatchObject({ kind: "invalidRequest", retryable: false });
+    },
+  );
+
+  it("encodes path segments to prevent path traversal", async () => {
+    let requestedPath = "";
+    answer = (reqUrl) => {
+      requestedPath = reqUrl;
+      return { status: 404, body: { status_code: 404, message: "Not Found" } };
+    };
+
+    await failure(overHttp.Blockfrost(url).fetchBlockInfo("../../admin"));
+    expect(requestedPath).toBe("/blocks/..%2F..%2Fadmin");
+  });
+
+  it("BeginProvider does not leak its default fallback API key to custom URLs", async () => {
+    always(200, {
+      result: {
+        name: "mesh",
+        image: "ipfs://img",
+        addresses: { 1815: "addr1test" },
+      },
+    });
+
+    await new BeginProvider().resolveAddress("mesh", url);
+    expect(sentHeaders.authorization).toBeUndefined();
+
+    await new BeginProvider("custom-key").resolveAddress("mesh", url);
+    expect(sentHeaders.authorization).toBe("custom-key");
+
+    await expect(
+      new BeginProvider("custom-key").resolveAddress(
+        "mesh",
+        "http://insecure.example.com",
+      ),
+    ).rejects.toThrow(/only over https/);
   });
 });

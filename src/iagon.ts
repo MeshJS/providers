@@ -90,7 +90,9 @@ export class IagonInsightProvider
       ? resolveRewardAddress(address)
       : address;
     try {
-      const data = await this.request({ url: this.bf(`accounts/${reward}`) });
+      const data = await this.request({
+        url: this.bf(`accounts/${encodeURIComponent(reward)}`),
+      });
       return {
         poolId: data.pool_id,
         // `active` says whether the account is delegated
@@ -110,7 +112,7 @@ export class IagonInsightProvider
    */
   async fetchAddressUTxOs(address: string, asset?: string): Promise<UTxO[]> {
     const rows = await this.pages<IagonInsightUTxO>(
-      `addresses/${address}/utxos${asset ? `/${asset}` : ""}`,
+      `addresses/${encodeURIComponent(address)}/utxos${asset ? `/${encodeURIComponent(asset)}` : ""}`,
     );
     return Promise.all(rows.map((u) => this.toUTxO(u, u.tx_hash)));
   }
@@ -124,7 +126,7 @@ export class IagonInsightProvider
     try {
       for (let page = 1; page <= (opts.maxPage ?? 1); page++) {
         const rows = await this.page<any>(
-          `addresses/${address}/transactions`,
+          `addresses/${encodeURIComponent(address)}/transactions`,
           page,
           opts.order,
         );
@@ -148,14 +150,16 @@ export class IagonInsightProvider
     asset: string,
   ): Promise<{ address: string; quantity: string }[]> {
     const { policyId, assetName } = parseAssetUnit(asset);
-    return this.pages(`assets/${policyId}${assetName}/addresses`);
+    return this.pages(
+      `assets/${encodeURIComponent(policyId + assetName)}/addresses`,
+    );
   }
 
   async fetchAssetMetadata(asset: string): Promise<AssetMetadata> {
     const { policyId, assetName } = parseAssetUnit(asset);
     try {
       const data = await this.request({
-        url: this.bf(`assets/${policyId}${assetName}`),
+        url: this.bf(`assets/${encodeURIComponent(policyId + assetName)}`),
       });
       return <AssetMetadata>{
         ...data.onchain_metadata,
@@ -175,7 +179,9 @@ export class IagonInsightProvider
 
   async fetchBlockInfo(hash: string): Promise<BlockInfo> {
     try {
-      const data = await this.request({ url: this.bf(`blocks/${hash}`) });
+      const data = await this.request({
+        url: this.bf(`blocks/${encodeURIComponent(hash)}`),
+      });
       return <BlockInfo>{
         confirmations: data.confirmations,
         epoch: data.epoch,
@@ -204,7 +210,7 @@ export class IagonInsightProvider
     cursor: number | string = 1,
   ): Promise<{ assets: Asset[]; next: number | null }> {
     const rows = await this.page<{ asset: string; quantity: string }>(
-      `assets/policy/${policyId}`,
+      `assets/policy/${encodeURIComponent(policyId)}`,
       cursor,
     );
     return {
@@ -216,7 +222,9 @@ export class IagonInsightProvider
   async fetchProtocolParameters(epoch = Number.NaN): Promise<Protocol> {
     try {
       const data = await this.request({
-        url: this.bf(`epochs/${isNaN(epoch) ? "latest" : epoch}/parameters`),
+        url: this.bf(
+          `epochs/${isNaN(epoch) ? "latest" : encodeURIComponent(epoch)}/parameters`,
+        ),
       });
       return castProtocol({
         coinsPerUtxoSize: data.coins_per_utxo_word,
@@ -249,7 +257,9 @@ export class IagonInsightProvider
     let raw;
     try {
       const data = await this.request({
-        url: this.bf(`epochs/${epoch ?? "latest"}/parameters`),
+        url: this.bf(
+          `epochs/${epoch === undefined ? "latest" : encodeURIComponent(epoch)}/parameters`,
+        ),
       });
       raw = data.cost_models_raw;
     } catch (error) {
@@ -263,8 +273,9 @@ export class IagonInsightProvider
 
   async fetchTxInfo(hash: string): Promise<TransactionInfo> {
     try {
-      const tx = await this.request({ url: this.bf(`txs/${hash}`) });
-      const utxos = await this.part(`txs/${hash}/utxos`);
+      const encodedHash = encodeURIComponent(hash);
+      const tx = await this.request({ url: this.bf(`txs/${encodedHash}`) });
+      const utxos = await this.part(`txs/${encodedHash}/utxos`);
       return <TransactionInfo>{
         block: tx.block,
         blockHeight: tx.block_height ?? undefined,
@@ -287,7 +298,10 @@ export class IagonInsightProvider
 
   async fetchUTxOs(hash: string, index?: number): Promise<UTxO[]> {
     try {
-      const data = await this.request({ url: this.bf(`txs/${hash}/utxos`) });
+      const data = await this.request({
+        url: this.bf(`txs/${encodeURIComponent(hash)}/utxos`),
+      });
+      if (!Array.isArray(data?.outputs)) throw parseHttpError(data);
       let outputs = data.outputs as IagonInsightUTxO[];
       if (index !== undefined) {
         outputs = outputs.filter((o) => o.output_index === index);
@@ -303,7 +317,7 @@ export class IagonInsightProvider
     certIndex: number,
   ): Promise<GovernanceProposalInfo> {
     try {
-      const path = `governance/proposals/${txHash}/${certIndex}`;
+      const path = `governance/proposals/${encodeURIComponent(txHash)}/${encodeURIComponent(certIndex)}`;
       const data = await this.request({ url: this.bf(path) });
       let metadata;
       try {
@@ -409,8 +423,10 @@ export class IagonInsightProvider
         return;
       }
 
-      this.request({ url: this.bf(`txs/${txHash}`) })
-        .then((tx) => this.request({ url: this.bf(`blocks/${tx.block}`) }))
+      this.request({ url: this.bf(`txs/${encodeURIComponent(txHash)}`) })
+        .then((tx) =>
+          this.request({ url: this.bf(`blocks/${encodeURIComponent(tx.block)}`) }),
+        )
         .then((block) => {
           if (block?.confirmations > 0) {
             clearInterval(checkTx);
@@ -454,16 +470,17 @@ export class IagonInsightProvider
   }
 
   private async loadScript(hash: string): Promise<string> {
-    const info = await this.part(`scripts/${hash}`);
+    const encodedHash = encodeURIComponent(hash);
+    const info = await this.part(`scripts/${encodedHash}`);
     let script: PlutusScript | NativeScript;
     if (info.type.startsWith("plutus")) {
-      const { cbor } = await this.part(`scripts/${hash}/cbor`);
+      const { cbor } = await this.part(`scripts/${encodedHash}/cbor`);
       script = {
         version: info.type.replace("plutus", "") as LanguageVersion,
         code: normalizePlutusScript(cbor, "DoubleCBOR"),
       };
     } else {
-      const { json } = await this.part(`scripts/${hash}/json`);
+      const { json } = await this.part(`scripts/${encodedHash}/json`);
       script = json as NativeScript;
     }
     return toScriptRef(script).toCbor().toString();

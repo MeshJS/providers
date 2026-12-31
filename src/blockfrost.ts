@@ -212,7 +212,7 @@ export class BlockfrostProvider
 
     try {
       const { data, status } = await this._axiosInstance.get(
-        `accounts/${rewardAddress}`,
+        `accounts/${encodeURIComponent(rewardAddress)}`,
       );
 
       if (status === 200 || status == 202)
@@ -259,7 +259,7 @@ export class BlockfrostProvider
       for (let i = 1; i <= fetcherOptions.maxPage!; i++) {
         const rows = await fetchPage(
           this._axiosInstance,
-          `/addresses/${address}/transactions?page=${i}&order=${fetcherOptions.order}`,
+          `/addresses/${encodeURIComponent(address)}/transactions?page=${i}&order=${encodeURIComponent(fetcherOptions.order ?? "asc")}`,
         );
         if (rows.length === 0) break;
         for (const tx of rows) {
@@ -311,8 +311,8 @@ export class BlockfrostProvider
       }
     }
 
-    const filter = asset !== undefined ? `/${asset}` : "";
-    const url = `addresses/${address}/utxos` + filter;
+    const filter = asset !== undefined ? `/${encodeURIComponent(asset)}` : "";
+    const url = `addresses/${encodeURIComponent(address)}/utxos` + filter;
 
     const paginateUTxOs = async (
       page = 1,
@@ -366,7 +366,7 @@ export class BlockfrostProvider
       const { policyId, assetName } = parseAssetUnit(asset);
       const rows = await fetchPage(
         this._axiosInstance,
-        `assets/${policyId}${assetName}/addresses?page=${page}`,
+        `assets/${encodeURIComponent(policyId + assetName)}/addresses?page=${page}`,
       );
 
       return rows.length > 0
@@ -386,7 +386,7 @@ export class BlockfrostProvider
     try {
       const { policyId, assetName } = parseAssetUnit(asset);
       const { data, status } = await this._axiosInstance.get(
-        `assets/${policyId}${assetName}`,
+        `assets/${encodeURIComponent(policyId + assetName)}`,
       );
       if (status === 200 || status == 202)
         return <AssetMetadata>{
@@ -444,7 +444,9 @@ export class BlockfrostProvider
    */
   async fetchBlockInfo(hash: string): Promise<BlockInfo> {
     try {
-      const { data, status } = await this._axiosInstance.get(`blocks/${hash}`);
+      const { data, status } = await this._axiosInstance.get(
+        `blocks/${encodeURIComponent(hash)}`,
+      );
 
       if (status === 200 || status == 202)
         return <BlockInfo>{
@@ -484,7 +486,7 @@ export class BlockfrostProvider
   ): Promise<{ assets: Asset[]; next: string | number | null }> {
     const rows: BlockfrostAsset[] = await fetchPage(
       this._axiosInstance,
-      `assets/policy/${policyId}?page=${cursor}`,
+      `assets/policy/${encodeURIComponent(policyId)}?page=${encodeURIComponent(cursor)}`,
     );
 
     return {
@@ -522,7 +524,7 @@ export class BlockfrostProvider
     try {
       const assetName = fromUTF8(handle.replace("$", ""));
       const { data, status } = await this._axiosInstance.get(
-        `assets/${SUPPORTED_HANDLES[1]}${assetName}/addresses`,
+        `assets/${SUPPORTED_HANDLES[1]}${encodeURIComponent(assetName)}/addresses`,
       );
 
       if (status === 200 || status == 202) {
@@ -538,7 +540,7 @@ export class BlockfrostProvider
 
   async fetchCostModels(epoch?: number): Promise<number[][]> {
     const { cost_models_raw: models } = await this.get(
-      `/epochs/${epoch || "latest"}/parameters`,
+      `/epochs/${epoch ? encodeURIComponent(epoch) : "latest"}/parameters`,
     );
     if (!models) {
       throw new Error("Cost models are not available from Blockfrost API.");
@@ -554,7 +556,7 @@ export class BlockfrostProvider
   async fetchProtocolParameters(epoch = Number.NaN): Promise<Protocol> {
     try {
       const { data, status } = await this._axiosInstance.get(
-        `epochs/${isNaN(epoch) ? "latest" : epoch}/parameters`,
+        `epochs/${isNaN(epoch) ? "latest" : encodeURIComponent(epoch)}/parameters`,
       );
 
       if (status === 200 || status == 202)
@@ -596,12 +598,12 @@ export class BlockfrostProvider
   async fetchTxInfo(hash: string): Promise<TransactionInfo> {
     try {
       const { data: txData, status } = await this._axiosInstance.get(
-        `txs/${hash}`,
+        `txs/${encodeURIComponent(hash)}`,
       );
       if (status === 200 || status == 202) {
         const data = await fetchPart(
           this._axiosInstance,
-          `/txs/${txData.hash}/utxos`,
+          `/txs/${encodeURIComponent(txData.hash)}/utxos`,
         );
         return <TransactionInfo>{
           block: txData.block,
@@ -635,9 +637,9 @@ export class BlockfrostProvider
   async fetchUTxOs(hash: string, index?: number): Promise<UTxO[]> {
     try {
       const { data, status } = await this._axiosInstance.get(
-        `txs/${hash}/utxos`,
+        `txs/${encodeURIComponent(hash)}/utxos`,
       );
-      if (status === 200 || status == 202) {
+      if ((status === 200 || status == 202) && Array.isArray(data?.outputs)) {
         const bfOutputs = data.outputs as BlockfrostUTxO[];
         const outputsPromises: Promise<UTxO>[] = [];
         bfOutputs.forEach((output) => {
@@ -668,9 +670,8 @@ export class BlockfrostProvider
     certIndex: number,
   ): Promise<GovernanceProposalInfo> {
     try {
-      const { data, status } = await this._axiosInstance.get(
-        `governance/proposals/${txHash}/${certIndex}`,
-      );
+      const proposalPath = `governance/proposals/${encodeURIComponent(txHash)}/${encodeURIComponent(certIndex)}`;
+      const { data, status } = await this._axiosInstance.get(proposalPath);
       if (status === 200 || status == 202)
         return <GovernanceProposalInfo>{
           txHash: data.tx_hash,
@@ -684,13 +685,13 @@ export class BlockfrostProvider
           droppedEpoch: data.dropped_epoch,
           expiredEpoch: data.expired_epoch,
           expiration: data.expiration,
-          metadata: await this.get(
-            `governance/proposals/${txHash}/${certIndex}/metadata`,
-          ).catch((error) => {
-            // The proposal is there, it only has no metadata
-            if (ProviderError.is(error) && error.kind === "notFound") return;
-            throw error;
-          }),
+          metadata: await this.get(`${proposalPath}/metadata`).catch(
+            (error) => {
+              // The proposal is there, it only has no metadata
+              if (ProviderError.is(error) && error.kind === "notFound") return;
+              throw error;
+            },
+          ),
         };
       throw parseHttpError(data);
     } catch (error) {
@@ -815,7 +816,7 @@ export class BlockfrostProvider
     if (scriptHash) {
       const { type } = await fetchPart(
         this._axiosInstance,
-        `scripts/${scriptHash}`,
+        `scripts/${encodeURIComponent(scriptHash)}`,
       );
       let script;
       if (type.startsWith("plutus")) {
@@ -856,14 +857,14 @@ export class BlockfrostProvider
   });
 
   private async fetchPlutusScriptCBOR(scriptHash: string): Promise<string> {
-    const url = `scripts/${scriptHash}/cbor`;
+    const url = `scripts/${encodeURIComponent(scriptHash)}/cbor`;
     return (await fetchPart(this._axiosInstance, url)).cbor;
   }
 
   private async fetchNativeScriptJSON(
     scriptHash: string,
   ): Promise<NativeScript> {
-    const url = `scripts/${scriptHash}/json`;
+    const url = `scripts/${encodeURIComponent(scriptHash)}/json`;
     return (await fetchPart(this._axiosInstance, url)).json;
   }
 

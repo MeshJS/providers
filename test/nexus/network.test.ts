@@ -122,4 +122,27 @@ describe("NexusProvider network param", () => {
       new NexusProvider("nxs_key", "preprod").fetchHandle("$mesh"),
     ).rejects.toThrow(/non-mainnet networks/);
   });
+
+  it("accepts ProviderOptions when network is omitted", async () => {
+    const hosted = new NexusProvider("nxs_key", { timeoutMs: 4321 });
+    expect((hosted as any)._axiosInstance.defaults.timeout).toBe(4321);
+    const hostedUrls = capture(hosted);
+    await hosted.get("blocks/latest");
+    expect(hostedUrls[0]).toBe("https://nexus.gerowallet.io/api/blocks/latest");
+
+    const customNoKey = new NexusProvider("https://nexus.test/api", {
+      timeoutMs: 2345,
+    });
+    expect((customNoKey as any)._axiosInstance.defaults.timeout).toBe(2345);
+
+    const customWithKey = new NexusProvider(
+      "https://nexus.test/api",
+      "nxs_key",
+      { timeoutMs: 3456 },
+    );
+    expect((customWithKey as any)._axiosInstance.defaults.timeout).toBe(3456);
+    const customUrls = capture(customWithKey);
+    await customWithKey.get("blocks/latest");
+    expect(customUrls[0]).toBe("https://nexus.test/api/blocks/latest");
+  });
 });

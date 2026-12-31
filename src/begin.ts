@@ -3,6 +3,26 @@ import axios from "axios";
 import { ProviderOptions } from "./types";
 import { parseHttpError, timeoutOf } from "./utils";
 
+const DEFAULT_BEGIN_API_KEY = "31cab9edcc1c530e29924a56167d4ed17d50b7fds";
+const DEFAULT_RESOLVE_URL = "https://resolveidaddress-ylo5dtxzdq-uc.a.run.app";
+const DEFAULT_REVERSE_URL =
+  "https://resolveIdReserveAddress-ylo5dtxzdq-uc.a.run.app";
+
+const shouldSendApiKey = (
+  targetUrl: string,
+  defaultUrl: string,
+  hasCustomKey: boolean,
+): boolean => {
+  if (targetUrl === defaultUrl) return true;
+  if (!hasCustomKey) return false;
+  const parsed = new URL(targetUrl);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && local)) {
+    throw new Error("BeginProvider sends the API key only over https");
+  }
+  return true;
+};
+
 /**
  * The BeginProvider class provides methods to query Begin ID.
  *
@@ -16,6 +36,7 @@ import { parseHttpError, timeoutOf } from "./utils";
  */
 export class BeginProvider {
   private readonly apikey: string;
+  private readonly hasCustomKey: boolean;
   private readonly chainNumber = 1815;
   private readonly domainUrl = ".bgin.id";
   private readonly timeoutMs: number;
@@ -26,7 +47,8 @@ export class BeginProvider {
    * @param options Optional timeout
    */
   constructor(apikey?: string, options?: ProviderOptions) {
-    this.apikey = apikey ?? "31cab9edcc1c530e29924a56167d4ed17d50b7fds";
+    this.hasCustomKey = Boolean(apikey);
+    this.apikey = apikey || DEFAULT_BEGIN_API_KEY;
     this.timeoutMs = timeoutOf(options);
   }
 
@@ -50,11 +72,17 @@ export class BeginProvider {
     address: string;
   }> {
     try {
+      const baseURL = url ?? DEFAULT_RESOLVE_URL;
+      const sendAuth = shouldSendApiKey(
+        baseURL,
+        DEFAULT_RESOLVE_URL,
+        this.hasCustomKey,
+      );
       const axiosInstance = axios.create({
-        baseURL: url ?? "https://resolveidaddress-ylo5dtxzdq-uc.a.run.app",
+        baseURL,
         headers: {
           "Content-Type": "application/json",
-          Authorization: this.apikey,
+          ...(sendAuth && { Authorization: this.apikey }),
         },
         timeout: this.timeoutMs,
       });
@@ -66,7 +94,7 @@ export class BeginProvider {
         chain: this.chainNumber,
       });
 
-      if (status === 200) {
+      if (status === 200 && data?.result) {
         const result = data.result;
         return {
           name: result.name,
@@ -102,12 +130,17 @@ export class BeginProvider {
     address: string;
   }> {
     try {
+      const baseURL = url ?? DEFAULT_REVERSE_URL;
+      const sendAuth = shouldSendApiKey(
+        baseURL,
+        DEFAULT_REVERSE_URL,
+        this.hasCustomKey,
+      );
       const axiosInstance = axios.create({
-        baseURL:
-          url ?? "https://resolveIdReserveAddress-ylo5dtxzdq-uc.a.run.app",
+        baseURL,
         headers: {
           "Content-Type": "application/json",
-          Authorization: this.apikey,
+          ...(sendAuth && { Authorization: this.apikey }),
         },
         timeout: this.timeoutMs,
       });
@@ -117,7 +150,7 @@ export class BeginProvider {
         chain: this.chainNumber,
       });
 
-      if (status === 200) {
+      if (status === 200 && data?.result) {
         const result = data.result;
         return {
           name: result.name,

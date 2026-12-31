@@ -152,7 +152,7 @@ export class MeshDevnetProvider
 
   async fetchAddressUTxOs(address: string, asset?: string): Promise<UTxO[]> {
     const url = asset
-      ? `${this.base}/utxos/${encodeURIComponent(address)}?asset=${asset}`
+      ? `${this.base}/utxos/${encodeURIComponent(address)}?asset=${encodeURIComponent(asset)}`
       : `${this.base}/utxos/${encodeURIComponent(address)}`;
     const data = await this._getJson<any[]>(url);
     return data.map(toMeshUTxO);
@@ -202,12 +202,16 @@ export class MeshDevnetProvider
   }
 
   async fetchBlockInfo(hash: string): Promise<BlockInfo> {
-    const data = await this._getJson<any>(`${this.base}/block/${hash}`);
+    const data = await this._getJson<any>(
+      `${this.base}/block/${encodeURIComponent(hash)}`,
+    );
     return toMeshBlockInfo(data);
   }
 
   async fetchTxInfo(hash: string): Promise<TransactionInfo> {
-    const data = await this._getJson<any>(`${this.base}/tx/${hash}`);
+    const data = await this._getJson<any>(
+      `${this.base}/tx/${encodeURIComponent(hash)}`,
+    );
     return toMeshTxInfo(data);
   }
 
@@ -216,7 +220,9 @@ export class MeshDevnetProvider
    * `MeshTxBuilder` calls this to fill in inputs supplied as `{ txHash, index }`.
    */
   async fetchUTxOs(hash: string, index?: number): Promise<UTxO[]> {
-    const data = await this._getJson<any>(`${this.base}/tx/${hash}/utxos`);
+    const data = await this._getJson<any>(
+      `${this.base}/tx/${encodeURIComponent(hash)}/utxos`,
+    );
     const utxos: UTxO[] = ((data.outputs ?? []) as any[]).map((o: any) => ({
       input: { txHash: hash, outputIndex: o.outputIndex ?? o.index },
       output: {
@@ -337,7 +343,7 @@ export class MeshDevnetProvider
       attempts++;
       try {
         const data = await this._getJson<{ block?: string | null }>(
-          `${this.base}/tx/${txHash}`,
+          `${this.base}/tx/${encodeURIComponent(txHash)}`,
         );
         if (data.block) {
           clearInterval(poll);
@@ -404,7 +410,7 @@ export class MeshDevnetProvider
   ): Promise<string> {
     const data = await this._request<{ txHash: string }>(
       "topup failed",
-      `${this.base}/topup/${encodeURIComponent(address)}/${lovelace}`,
+      `${this.base}/topup/${encodeURIComponent(address)}/${encodeURIComponent(String(lovelace))}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
